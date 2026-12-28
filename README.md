@@ -2,7 +2,7 @@
 
 > 端到端电商数据管道与指标平台 —— 面向数据工程 / 数据开发岗位的开源作品集项目
 
-> 状态：**规划完成，进入 M1 开发**。当前仓库只有文档与骨架，功能尚在实现中，README 会随里程碑持续更新。
+> 状态：**M0 完成，M1 进行中**。合成数据生成器已可用，Bronze/Silver 转换与数据质量校验正在实现；README 会随里程碑持续更新。
 
 ## 这个项目解决什么问题
 
@@ -45,6 +45,33 @@
 | 测试 | pytest + ruff | 每个转换与质量规则都要有测试 |
 | 持续集成 | GitHub Actions | 每次提交跑 lint + tests |
 
+## 快速开始（当前可用功能）
+
+> 开发机已预先创建 `.venv`。从全新环境开始时先执行 `python -m venv .venv`，
+> 再安装依赖：`pip install -e ".[dev]"`。国内网络可使用镜像：
+> `pip install -e ".[dev]" -i https://mirrors.aliyun.com/pypi/simple/`。
+
+```powershell
+# 方式一：直接使用虚拟环境里的可执行文件（Windows PowerShell）
+.\.venv\Scripts\datapulse.exe version
+
+# 方式二：激活虚拟环境后使用
+.\.venv\Scripts\Activate.ps1
+datapulse version
+
+# 生成 7 天合成电商数据（固定随机种子，可复现）
+datapulse generate --out data/raw --days 7 --sessions-per-day 2000 `
+  --users 2000 --products 300 --seed 42 --end-date 2026-12-28
+
+# 运行测试与 lint
+.\.venv\Scripts\python.exe -m pytest
+.\.venv\Scripts\ruff.exe check .
+```
+
+生成后在 `data/raw/` 下得到用户、商品、事件、订单四类原始数据以及 `_manifest.json`。字段定义、脏数据类型和预期处理见 [docs/DATA_DICTIONARY.md](docs/DATA_DICTIONARY.md)。
+
+生成器当前会主动注入重复、迟到、乱序、缺字段、非法 JSON、未知用户、未来时间、金额不一致等问题；下游的 Bronze/Silver 与质量引擎会逐项处理，并用测试证明“坏数据被拦截、好数据不丢”。
+
 ## 目标仓库结构（规划）
 
 ```text
@@ -68,8 +95,11 @@ datapulse/
 ## 当前进度
 
 - [x] 项目定位、MVP 范围与路线图
-- [ ] M0：仓库骨架、Python 环境、Git 初始化
+- [x] M0：仓库骨架、Python 环境、Git 初始化
 - [ ] M1：数据生成 + Bronze/Silver + 质量校验
+  - [x] 合成数据生成器（事件 / 订单 / 维度表 + 问题数据 + manifest）
+  - [ ] Bronze / Silver 转换
+  - [ ] YAML 数据质量契约引擎
 - [ ] M2：Gold 指标 + 看板
 - [ ] M3：编排、增量、幂等与 CI
 - [ ] M4：Spark / 流式扩展与性能基准
