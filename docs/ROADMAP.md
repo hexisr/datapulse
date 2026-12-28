@@ -3,7 +3,7 @@
 > 适用对象：大数据专业，预计 2029 年或更晚毕业，每周可投入 10–20 小时。
 > 原则：**不赶进度，不堆烂尾项目；实习前有能讲的深度，校招前有可验证的成果。**
 >
-> 当前进度（2026-12-28）：**M0–M2 已完成，M3 进行中，M5 求职文档部分完成**。M3 已实现 `ops.pipeline_runs` 运行元数据、`ops.ingest_watermarks` 水位线、Landing→Bronze 增量摄取与日期范围回填、`datapulse run --incremental` / `datapulse backfill` 编排与 GitHub Actions CI 工作流（共 56 个测试，GitHub Actions 远端 CI 已运行通过），当前 Silver 与 Gold 仍从 Bronze 全量重建，端到端 Silver/Gold 增量存储、失败重试与 Prefect/Dagster 调度待推进；M5 已补齐面试问答、演示脚本与中英文简历要点，架构图导出、演示视频与最终打磨待完成。
+> 当前进度（2026-12-28）：**M0–M2 已完成，M3 进行中，M5 求职文档部分完成**。M3 已实现 `ops.pipeline_runs` 运行元数据、`ops.ingest_watermarks` 水位线、Landing→Bronze 增量摄取与日期范围回填、`datapulse run --incremental` / `datapulse backfill` 编排、`datapulse runs` 运行历史查询、`datapulse retry` 失败重试、Dagster 本地编排（可选依赖）与 GitHub Actions CI 工作流（共 70 个测试；本次改动仅在本地完成 ruff/pytest，尚未 push，远端 CI 待确认）。当前 Silver 与 Gold 仍从 Bronze 全量重建，端到端 Silver/Gold 增量存储待推进；Dagster 仅支持本地运行，尚未实现远程调度/告警。M5 已补齐面试问答、演示脚本与中英文简历要点，架构图导出、演示视频与最终打磨待完成。
 
 ## 1. 岗位能力倒推
 
@@ -84,10 +84,11 @@
 - [x] GitHub Actions CI 工作流（`push` / `pull_request` 运行 `ruff check .` 与 `pytest`；本地与 GitHub Actions 远端均已验证通过）。
 - [x] Landing → Bronze 增量摄取与水位线机制（`ops.ingest_watermarks` 按 `events` / `orders` 维护 `landing_date` 水位线，无新分区时幂等 no-op，并与全量重建等价）。
 - [x] 日期范围回填与增量串联（`datapulse ingest --incremental` / `--start-date --end-date`、`datapulse run --incremental`、`datapulse backfill`，按日期维护 `parse_errors`、水位线只进不退且共享四阶段 `run_id`）。
+- [x] 运行历史查询 `datapulse runs`（只读 `ops.pipeline_runs` 与 `ops.ingest_watermarks`，支持 `--run-id` / `--stage` / `--status` / `--limit` / `--json`；空库、无记录、非法参数清晰报错并以退出码 1 结束，不创建/破坏数据）。
+- [x] 失败重试机制 `datapulse retry --run-id <旧run_id> [--from-stage]`（定位最早失败阶段，以新 `run_id` 从失败/更早阶段执行到 `quality`，失败即停；`summary_json` 与兼容扩展表 `ops.pipeline_retries` 记录 `retry_of` 血缘；跳过阶段不写记录；路径参数与 ingest 模式不自动恢复）。
+- [x] Dagster 本地编排（`src/datapulse/orchestration/dagster_job.py` 的 4 个 op 复用阶段函数、共享 Dagster `run_id`、写入 `ops.pipeline_runs`，可本地 `execute_in_process` 运行与测试；`datapulse dagster` / `python -m datapulse.orchestration.dagster_job` 入口；可选依赖 `orchestration = ["dagster>=1.13"]`；未实现远程调度/告警）。
 - [ ] 端到端 Silver / Gold 增量存储模型（当前 Silver 与 Gold 仍从 Bronze 全量重建）。
-- [ ] 失败重试机制。
-- [ ] 集成 Prefect 或 Dagster（本地可运行）。
-- 验收：同批次重跑指标一致；坏数据触发质量门禁；CI 绿灯（本地与 GitHub Actions 远端 CI 均通过；端到端 Silver/Gold 增量、失败重试与 Prefect/Dagster 待补）。
+- 验收：同批次重跑指标一致；坏数据触发质量门禁；本地 ruff + pytest 绿灯（本次改动未推送，远端 CI 待确认）；失败重试与 Dagster 本地编排已完成，端到端 Silver/Gold 增量待补；未集成 Prefect，未实现远程调度/告警。
 
 ### M4 规模化与流式
 
