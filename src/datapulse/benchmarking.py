@@ -552,6 +552,20 @@ def check_disk_space(target_events: int, workdir_parent: Path) -> dict[str, Any]
     }
 
 
+def _table_stats(root: Path, name: str) -> dict[str, int]:
+    """Stats for a table stored as a partitioned directory or a single file.
+
+    Current warehouses write ``<root>/<name>/...parquet`` partitions (Silver
+    facts, quarantine tables, Gold marts); older ones used
+    ``<root>/<name>.parquet``. Prefer the directory when it exists so both
+    layouts are measured without double counting.
+    """
+    directory = root / name
+    if directory.exists():
+        return parquet_stats(directory)
+    return parquet_stats(root / f"{name}.parquet")
+
+
 def collect_sizes(run_dir: Path) -> dict[str, Any]:
     """Collect raw/Parquet/DB/report sizes for one benchmark run directory."""
     raw_dir = run_dir / "raw"
@@ -559,7 +573,7 @@ def collect_sizes(run_dir: Path) -> dict[str, Any]:
     db_path = run_dir / "warehouse.duckdb"
     reports_dir = run_dir / "reports"
     gold_tables = {
-        name: parquet_stats(store_dir / "gold" / f"{name}.parquet")
+        name: _table_stats(store_dir / "gold", name)
         for name in (
             "daily_metrics",
             "funnel_daily",
@@ -593,15 +607,15 @@ def collect_sizes(run_dir: Path) -> dict[str, Any]:
         },
         "silver": {
             "total_bytes": directory_size(store_dir / "silver"),
-            "events": parquet_stats(store_dir / "silver" / "events.parquet"),
-            "orders": parquet_stats(store_dir / "silver" / "orders.parquet"),
+            "events": _table_stats(store_dir / "silver", "events"),
+            "orders": _table_stats(store_dir / "silver", "orders"),
             "users": parquet_stats(store_dir / "silver" / "users.parquet"),
             "products": parquet_stats(store_dir / "silver" / "products.parquet"),
-            "quarantine_events": parquet_stats(
-                store_dir / "silver" / "quarantine" / "events.parquet"
+            "quarantine_events": _table_stats(
+                store_dir / "silver" / "quarantine", "events"
             ),
-            "quarantine_orders": parquet_stats(
-                store_dir / "silver" / "quarantine" / "orders.parquet"
+            "quarantine_orders": _table_stats(
+                store_dir / "silver" / "quarantine", "orders"
             ),
             "all_parquet": parquet_stats(store_dir / "silver"),
         },

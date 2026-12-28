@@ -9,6 +9,7 @@ import pytest
 
 from datapulse.benchmarking import (
     EXPECTED_EVENTS_PER_SESSION,
+    collect_sizes,
     default_label,
     directory_size,
     extract_stage_rows,
@@ -87,6 +88,35 @@ def test_parquet_stats_counts_rows_files_and_bytes(tmp_path: Path) -> None:
         "bytes": path.stat().st_size,
     }
     assert parquet_stats(tmp_path / "missing") == {"files": 0, "rows": 0, "bytes": 0}
+
+
+def test_collect_sizes_handles_partitioned_and_legacy_layouts(tmp_path: Path) -> None:
+    def write(path: Path, rows: int) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        pq.write_table(pa.table({"id": list(range(rows))}), path)
+
+    store = tmp_path / "warehouse"
+    # Partitioned Silver facts (current layout) plus a legacy single-file table.
+    write(store / "silver" / "events" / "2026-01-01" / "part-00000.parquet", 3)
+    write(store / "silver" / "events" / "2026-01-02" / "part-00000.parquet", 2)
+    write(store / "silver" / "orders.parquet", 4)
+    write(
+        store / "silver" / "quarantine" / "events" / "2026-01-01" / "part-00000.parquet",
+        1,
+    )
+    # Partitioned Gold mart (current layout).
+    write(
+        store / "gold" / "daily_metrics" / "2026-01-01" / "part-00000.parquet",
+        5,
+    )
+
+    sizes = collect_sizes(tmp_path)
+    assert sizes["silver"]["events"]["rows"] == 5
+    assert sizes["silver"]["events"]["files"] == 2
+    assert sizes["silver"]["orders"]["rows"] == 4
+    assert sizes["silver"]["quarantine_events"]["rows"] == 1
+    assert sizes["gold"]["tables"]["daily_metrics"]["rows"] == 5
+    assert sizes["gold"]["parquet_rows"] == 5
 
 
 def test_summarize_stage_timings_aggregates_sorted_samples() -> None:
