@@ -13,6 +13,9 @@ pytest-of-*/
 pip-cache/
 pip-tmp/
 pip-ephem-*/
+.edge-screenshot/
+pw-tmp/
+playwright-artifacts-*/
 
 # Project data & generated artifacts
 data/*

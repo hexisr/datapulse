@@ -1,0 +1,44 @@
+version: 1
+dataset: gold.retention_cohort
+description: >-
+  Purchase-cohort retention. Cohort = users grouped by their first paid order
+  date within the data window; day_number is days since first purchase.
+checks:
+  - name: cohort_date_not_null
+    type: not_null
+    column: cohort_date
+  - name: day_number_not_null
+    type: not_null
+    column: day_number
+  - name: cohort_day_unique
+    type: unique
+    columns: [cohort_date, day_number]
+  - name: day_number_in_range
+    type: range
+    column: day_number
+    min: 0
+    max: 7
+  - name: cohort_size_positive
+    type: range
+    column: cohort_size
+    min: 1
+  - name: retained_users_non_negative
+    type: range
+    column: retained_users
+    min: 0
+  - name: retention_rate_valid
+    type: range
+    column: retention_rate
+    min: 0
+    max: 1
+  - name: retained_not_above_cohort
+    type: custom
+    condition: >-
+      src."retained_users" > src."cohort_size"
+  - name: day0_retains_whole_cohort
+    type: custom
+    condition: >-
+      src."day_number" = 0 AND src."retained_users" <> src."cohort_size"
+  - name: retention_rows_present
+    type: min_rows
+    min: 1

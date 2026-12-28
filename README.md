@@ -2,7 +2,11 @@
 
 > 端到端电商数据管道与指标平台 —— 面向数据工程 / 数据开发岗位的开源作品集项目
 
-> 状态：**M0、M1 完成**。本地已可运行 `generate → ingest → transform → quality`：合成数据生成、Bronze/Silver 分层、数据质量契约与隔离区均已可用；下一步是 M2 指标集市与看板。
+> 状态：**M0–M2 完成**。本地已可运行 `generate → ingest → transform → gold → quality → dashboard`：合成数据生成、Bronze/Silver/Gold 分层、数据质量契约与隔离区、指标集市与 Streamlit 看板均已可用；下一步是 M3 编排/增量/CI。
+
+![DataPulse 数据驾驶舱](docs/images/dashboard.png)
+
+*DataPulse 驾驶舱：GMV、会话转化漏斗、首购队列留存、分时流量与成交，以及 8 张表 / 107 项检查的质量门禁面板。*
 
 ## 这个项目解决什么问题
 
@@ -24,12 +28,12 @@
 
 | 模块 | 内容 |
 | --- | --- |
-| 数据生成 | 固定随机种子的电商行为/订单/支付模拟器，主动注入重复、迟到、乱序与脏数据 |
-| 存储 | Parquet 分区 + DuckDB 本地分析，按 Bronze / Silver / Gold 分层 |
-| 数据质量 | 基于 YAML 契约的规则引擎：非空、唯一、枚举、范围、引用完整性、条件必填、自定义 SQL 表达式、最小行数；支持隔离与门禁 |
-| 指标集市 | GMV、支付订单数、付费用户数、客单价、转化漏斗、留存、小时级实时趋势 |
-| 看板 | 本期用 Streamlit 做内部指标看板，展示核心指标与数据质量状态 |
-| 工程化 | CLI、pytest 单元/集成测试、ruff；结构化日志、运行元数据、CI 在 M3 补齐 |
+| 数据生成 | 固定随机种子的电商行为/订单/支付模拟器，主动注入重复、迟到会话、缺字段、非法 JSON、孤儿用户、未来时间、金额不一致等问题 |
+| 存储 | Parquet 分区 + DuckDB 本地分析，按 Landing / Bronze / Silver / Gold 分层 |
+| 数据质量 | 基于 YAML 契约的规则引擎：非空、唯一、枚举、范围、引用完整性、条件必填、自定义 SQL 表达式、最小行数；支持隔离与阻断门禁 |
+| 指标集市 | `gold.daily_metrics`、`gold.funnel_daily`、`gold.retention_cohort`、`gold.hourly_metrics`，口径见 [docs/METRICS.md](docs/METRICS.md) |
+| 看板 | Streamlit 数据驾驶舱：核心 KPI、GMV 趋势、会话漏斗、队列留存热力图、分时流量与成交、明细导出、质量门禁面板 |
+| 工程化 | CLI、pytest 单元/集成测试（含 Streamlit AppTest）、ruff；结构化日志、运行元数据、CI 在 M3 补齐 |
 
 **MVP 明确不做**：不接真实用户数据，不宣称生产级高可用，不追求“大而全”的组件堆砌；流式与 Spark/Flink 放到后续里程碑。
 
@@ -37,58 +41,62 @@
 
 | 层 | 选型 | 说明 |
 | --- | --- | --- |
-| 语言 | Python 3.12 | 数据生成、管道与工具；后续补充 Java/Scala 或 PySpark |
+| 语言 | Python 3.12 | 数据生成、管道、质量引擎与看板；后续补充 Java/Scala 或 PySpark |
 | 查询/存储 | DuckDB + Parquet | 本地优先，无需 Docker 即可演示；后续演进到 Spark/Flink + 对象存储 |
 | CLI | Typer + Rich | 统一入口与清晰输出 |
-| 校验 | 自研轻量数据契约引擎 | 先满足本项目，后续可抽离为独立开源工具 |
-| 看板 | Streamlit + Altair/Plotly | 快速做出可演示的内部指标看板 |
-| 测试 | pytest + ruff | 每个转换与质量规则都要有测试 |
-| 持续集成 | GitHub Actions | 每次提交跑 lint + tests |
+| 校验 | 自研轻量数据契约引擎 | 同时驱动 Silver 隔离与质量门禁；后续可抽离为独立开源工具 |
+| 看板 | Streamlit + Altair | 快速做出可演示的内部指标看板 |
+| 测试 | pytest + ruff | 生成器、质量规则、指标对账、看板渲染均有测试 |
+| 持续集成 | GitHub Actions | 每次提交跑 lint + tests（M3） |
 
 ## 快速开始
 
 > 开发机已预先创建 `.venv`。从全新环境开始时先执行 `python -m venv .venv`，
-> 再安装依赖：`pip install -e ".[dev]"`。国内网络可使用镜像：
-> `pip install -e ".[dev]" -i https://mirrors.aliyun.com/pypi/simple/`。
+> 再安装依赖：`pip install -e ".[dev,dashboard]"`。国内网络可使用镜像：
+> `pip install -e ".[dev,dashboard]" -i https://mirrors.aliyun.com/pypi/simple/`。
+> Windows 需要 `tzdata`（已列入依赖），否则 DuckDB 无法识别 `Asia/Shanghai`。
 
 ```powershell
-# 方式一：直接使用虚拟环境里的可执行文件（Windows PowerShell）
-.\.venv\Scripts\datapulse.exe version
-
-# 方式二：激活虚拟环境后使用
-.\.venv\Scripts\Activate.ps1
-datapulse version
-
 # 生成 7 天合成电商数据（固定随机种子，可复现）
 datapulse generate --out data/raw --days 7 --sessions-per-day 2000 `
   --users 2000 --products 300 --seed 42 --end-date 2026-12-28
 
 # Landing → Bronze（容错 JSON 解析，坏行进 parse_errors 不中断批次）
-datapulse ingest --raw data/raw --store data/warehouse --db data/warehouse.duckdb
+datapulse ingest
 
 # Bronze → Silver（契约校验、去重、迟到标记、坏行/重复行隔离）
-datapulse transform --store data/warehouse --db data/warehouse.duckdb --contracts contracts
+datapulse transform
 
-# 在最终 Silver 表上复核质量；存在阻断级失败时退出码为 1
-datapulse quality --db data/warehouse.duckdb --contracts contracts --out data/reports/quality
+# Silver → Gold（4 张指标集市表）
+datapulse gold
+
+# 在 Silver + Gold 上复核质量；存在阻断级失败时退出码为 1
+datapulse quality
+
+# 启动 Streamlit 看板（默认 http://localhost:8501）
+datapulse dashboard
 
 # 运行测试与 lint
 .\.venv\Scripts\python.exe -m pytest
 .\.venv\Scripts\ruff.exe check .
 ```
 
-`ingest`、`transform`、`quality` 的默认参数就是上面示例中的路径，所以也可以直接运行 `datapulse ingest`、`datapulse transform`、`datapulse quality`。
+各命令的默认参数即 `data/raw`、`data/warehouse`、`data/warehouse.duckdb`、`contracts`、`sql/gold`、`data/reports/quality`。直接运行 `datapulse ingest`、`datapulse transform`、`datapulse gold`、`datapulse quality`、`datapulse dashboard` 即可完成全流程。
+
+看板默认聚焦“首个有订单的日期 → 最后日期”（本次为 2026-12-22 ~ 12-28）；侧栏日期选择器可扩展到 12-19 ~ 12-21（迟到会话归属日）。
 
 ### 一次 7 天参考运行（2026-12-28，seed=42）
 
 | 表 | Landing 原始 | Bronze | Silver（合法） | 隔离区 | 其中 |
 | --- | ---: | ---: | ---: | ---: | --- |
-| events | 39,419 行 | 39,410 条 JSON + 9 条 parse error | 38,942 条（384 条迟到，保留并标记） | 477 条 | 391 重复 + 9 非法 JSON + 77 业务校验失败 |
-| orders | 786 行 | 786 行 | 773 条 | 13 条 | 7 重复 + 6 业务校验失败 |
+| events | 39,379 行 | 39,369 条 JSON + 10 条 parse error | 38,905 条（389 条迟到，保留并标记） | 474 条 | 388 重复 + 10 非法 JSON + 76 业务校验失败 |
+| orders | 772 行 | 772 行 | 759 条（676 paid + 83 cancelled） | 13 条 | 7 重复 + 6 业务校验失败 |
 
-最终 4 张 Silver 表、59 个质量检查项全部 PASS，报告在 `data/reports/quality/`（本地生成，不入库）。可把上述数字与 `data/raw/_manifest.json` 中注入数量对账，测试也做了同样的断言。
+Gold 产出：`daily_metrics` 10 行、`funnel_daily` 50 行、`retention_cohort` 28 行、`hourly_metrics` 190 行；全量 GMV 为 ¥389,477.62，支付订单 676 笔。
 
-字段定义、脏数据类型和预期处理见 [docs/DATA_DICTIONARY.md](docs/DATA_DICTIONARY.md)；分层设计、去重与隔离语义见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+最终 **8 张表（4 Silver + 4 Gold）、107 个质量检查项全部 PASS**，报告在 `data/reports/quality/`（本地生成，不入库）。可把上述数字与 `data/raw/_manifest.json` 中注入数量对账，测试也做了同样的断言。
+
+字段定义、脏数据类型和预期处理见 [docs/DATA_DICTIONARY.md](docs/DATA_DICTIONARY.md)；分层设计、去重与隔离语义见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；指标口径见 [docs/METRICS.md](docs/METRICS.md)。
 
 ## 当前仓库结构
 
@@ -101,11 +109,14 @@ datapulse/
 │   ├── generate.py       # 合成数据生成
 │   ├── ingest.py         # 原始层 → Bronze
 │   ├── transform.py      # Bronze → Silver + 隔离区
-│   └── quality/          # 契约模型、SQL 编译、执行引擎、报告
-│       # dashboard/ 与 Gold SQL 在 M2 加入
+│   ├── gold.py           # Silver → Gold 指标集市
+│   ├── quality/          # 契约模型、SQL 编译、执行引擎、报告
+│   └── dashboard/app.py  # Streamlit 数据驾驶舱
+├── sql/gold/             # 4 个 Gold SQL 模型
 ├── contracts/            # 数据质量契约（YAML）与规则说明
-├── tests/                # 单元与端到端测试
-├── docs/                 # 章程、路线图、架构、数据字典
+├── tests/                # 单元、端到端、指标对账、看板测试
+├── docs/                 # 章程、路线图、架构、数据字典、指标口径、看板截图
+├── .streamlit/config.toml
 ├── data/                 # 本地数据（不入库，仅保留 .gitkeep）
 ├── pyproject.toml
 └── LICENSE
@@ -119,8 +130,11 @@ datapulse/
   - [x] 合成数据生成器（事件 / 订单 / 维度表 + 问题数据 + manifest）
   - [x] Bronze / Silver 转换（容错解析、去重、迟到标记、隔离区）
   - [x] YAML 数据质量契约引擎与 JSON/Markdown 报告
-- [ ] M2：Gold 指标 + 看板（next）
-- [ ] M3：编排、增量、幂等与 CI
+- [x] M2：Gold 指标 + 看板
+  - [x] 4 张 Gold 指标表与 48 个 Gold 质量检查
+  - [x] 指标口径文档与与 Silver 对账测试
+  - [x] Streamlit 看板、看板测试与截图
+- [ ] M3：编排、增量、幂等与 CI（next）
 - [ ] M4：Spark / 流式扩展与性能基准
 - [ ] M5：演示视频、架构图与面试材料
 

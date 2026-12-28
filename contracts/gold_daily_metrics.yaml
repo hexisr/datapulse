@@ -1,0 +1,65 @@
+version: 1
+dataset: gold.daily_metrics
+description: >-
+  Daily e-commerce KPI mart. Revenue metrics are attributed to paid_date;
+  traffic and funnel metrics are attributed to event_date.
+checks:
+  - name: date_not_null
+    type: not_null
+    column: date
+  - name: date_unique
+    type: unique
+    columns: [date]
+  - name: gmv_non_negative
+    type: range
+    column: gmv_cents
+    min: 0
+  - name: paid_orders_non_negative
+    type: range
+    column: paid_orders
+    min: 0
+  - name: paying_users_non_negative
+    type: range
+    column: paying_users
+    min: 0
+  - name: units_sold_non_negative
+    type: range
+    column: units_sold
+    min: 0
+  - name: aov_non_negative
+    type: range
+    column: aov_cents
+    min: 0
+  - name: created_orders_non_negative
+    type: range
+    column: created_orders
+    min: 0
+  - name: cancelled_orders_non_negative
+    type: range
+    column: cancelled_orders
+    min: 0
+  - name: cancel_rate_valid
+    type: range
+    column: cancel_rate
+    min: 0
+    max: 1
+  - name: events_non_negative
+    type: range
+    column: events
+    min: 0
+  - name: sessions_non_negative
+    type: range
+    column: sessions
+    min: 0
+  - name: active_users_non_negative
+    type: range
+    column: active_users
+    min: 0
+  - name: session_conversion_rate_valid
+    type: range
+    column: session_conversion_rate
+    min: 0
+    max: 1
+  - name: daily_rows_present
+    type: min_rows
+    min: 1

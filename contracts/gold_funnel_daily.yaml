@@ -1,0 +1,44 @@
+version: 1
+dataset: gold.funnel_daily
+description: >-
+  Session-level daily conversion funnel. Funnel stages are cumulative and
+  session-based; a session must pass every earlier stage to count later.
+checks:
+  - name: date_not_null
+    type: not_null
+    column: date
+  - name: stage_not_null
+    type: not_null
+    column: stage
+  - name: stage_order_not_null
+    type: not_null
+    column: stage_order
+  - name: date_stage_unique
+    type: unique
+    columns: [date, stage_order]
+  - name: stage_valid
+    type: accepted_values
+    column: stage
+    values: [page_view, product_view, add_to_cart, checkout_started, order_paid]
+  - name: stage_order_in_range
+    type: range
+    column: stage_order
+    min: 1
+    max: 5
+  - name: sessions_non_negative
+    type: range
+    column: sessions
+    min: 0
+  - name: conversion_from_previous_valid
+    type: range
+    column: conversion_from_previous
+    min: 0
+    max: 1
+  - name: conversion_from_first_valid
+    type: range
+    column: conversion_from_first
+    min: 0
+    max: 1
+  - name: funnel_rows_present
+    type: min_rows
+    min: 1

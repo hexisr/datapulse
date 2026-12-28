@@ -1,0 +1,55 @@
+version: 1
+dataset: gold.hourly_metrics
+description: >-
+  Hourly traffic and revenue by Asia/Shanghai local hour. Traffic metrics use
+  event_time; revenue metrics use paid_at.
+checks:
+  - name: date_not_null
+    type: not_null
+    column: date
+  - name: hour_not_null
+    type: not_null
+    column: hour
+  - name: date_hour_unique
+    type: unique
+    columns: [date, hour]
+  - name: hour_in_range
+    type: range
+    column: hour
+    min: 0
+    max: 23
+  - name: events_non_negative
+    type: range
+    column: events
+    min: 0
+  - name: active_users_non_negative
+    type: range
+    column: active_users
+    min: 0
+  - name: sessions_non_negative
+    type: range
+    column: sessions
+    min: 0
+  - name: paid_orders_non_negative
+    type: range
+    column: paid_orders
+    min: 0
+  - name: paying_users_non_negative
+    type: range
+    column: paying_users
+    min: 0
+  - name: gmv_non_negative
+    type: range
+    column: gmv_cents
+    min: 0
+  - name: paid_orders_require_gmv
+    type: custom
+    condition: >-
+      src."paid_orders" > 0 AND src."gmv_cents" = 0
+  - name: gmv_requires_paid_orders
+    type: custom
+    condition: >-
+      src."gmv_cents" > 0 AND src."paid_orders" = 0
+  - name: hourly_rows_present
+    type: min_rows
+    min: 1

@@ -494,16 +494,24 @@ def generate_dataset(config: GeneratorConfig) -> dict[str, Any]:
             1 for order in clean_orders if order["status"] == "cancelled"
         )
 
-        # Late-arriving events: still valid, but their event_time predates the
-        # landing partition. Keep order_paid events consistent with orders.paid_at.
-        late_candidates = [e for e in valid_events if e["event_type"] != "order_paid"]
-        n_late = int(round(len(late_candidates) * config.late_rate))
-        for event in rng.sample(late_candidates, k=min(n_late, len(late_candidates))):
-            shifted = datetime.fromisoformat(str(event["event_time"])) - timedelta(
-                days=rng.randint(1, 3)
-            )
-            event["event_time"] = shifted.isoformat(timespec="seconds")
-            total_late_events += 1
+        # Late-arriving sessions: pick non-converting sessions and shift every
+        # event in the session together by the same 1-3 days. Keeping a session
+        # coherent on one event_date avoids artificial multi-day sessions and
+        # keeps funnel counts consistent. Converting sessions are not shifted so
+        # order_paid event times stay aligned with orders.paid_at.
+        events_by_session: dict[str, list[dict[str, Any]]] = {}
+        for event in valid_events:
+            events_by_session.setdefault(str(event["session_id"]), []).append(event)
+        for session_events in events_by_session.values():
+            if any(e["event_type"] == "order_paid" for e in session_events):
+                continue
+            if rng.random() >= config.late_rate:
+                continue
+            delta = timedelta(days=rng.randint(1, 3))
+            for event in session_events:
+                shifted = datetime.fromisoformat(str(event["event_time"])) - delta
+                event["event_time"] = shifted.isoformat(timespec="seconds")
+                total_late_events += 1
 
         # Inject corrupted event rows. When bad_rate > 0 every corruption type
         # appears at least once across the dataset, then extra rows are sampled

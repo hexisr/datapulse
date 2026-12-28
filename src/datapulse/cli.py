@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import importlib.util
+import os
+import subprocess
+import sys
 from datetime import date
 from pathlib import Path
 from typing import Annotated
@@ -13,12 +17,14 @@ from datapulse import __version__
 from datapulse.config import (
     DEFAULT_CONTRACTS_DIR,
     DEFAULT_DB_PATH,
+    DEFAULT_GOLD_SQL_DIR,
     DEFAULT_RAW_DIR,
     DEFAULT_REPORTS_DIR,
     DEFAULT_STORE_DIR,
 )
 from datapulse.db import connect
 from datapulse.generate import GeneratorConfig, generate_dataset
+from datapulse.gold import build_gold
 from datapulse.ingest import ingest_landing
 from datapulse.quality import run_quality
 from datapulse.transform import transform_warehouse
@@ -58,7 +64,9 @@ def generate(
         float, typer.Option(help="Share of exact duplicate event/order rows.")
     ] = 0.01,
     late_rate: Annotated[
-        float, typer.Option(help="Share of funnel events arriving late.")
+        float, typer.Option(
+            help="Share of non-converting sessions shifted 1-3 days late."
+        )
     ] = 0.01,
     bad_rate: Annotated[
         float, typer.Option(help="Share of corrupted rows to inject.")
@@ -176,7 +184,39 @@ def transform(
             f"{summary[f'{name}_quarantine_duplicates']} duplicates, "
             f"{summary[f'{name}_quarantine_parse_errors']} parse errors)"
         )
-    console.print("  next: [cyan]datapulse quality[/cyan]")
+    console.print("  next: [cyan]datapulse gold[/cyan]")
+
+
+@app.command()
+def gold(
+    store: Annotated[
+        Path, typer.Option("--store", help="Parquet store directory.")
+    ] = DEFAULT_STORE_DIR,
+    db: Annotated[
+        Path, typer.Option("--db", help="DuckDB warehouse file.")
+    ] = DEFAULT_DB_PATH,
+    sql: Annotated[
+        Path, typer.Option("--sql", help="Directory containing Gold SQL models.")
+    ] = DEFAULT_GOLD_SQL_DIR,
+) -> None:
+    """Build Silver -> Gold metric marts."""
+    try:
+        summary = build_gold(store, db, sql)
+    except (FileNotFoundError, ValueError) as exc:
+        console.print(f"[red]Gold build failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+    counts = ", ".join(
+        f"{name}={count}" for name, count in summary["row_counts"].items()
+    )
+    console.print(
+        f"[bold green]Gold ready[/bold green] at [cyan]{store / 'gold'}[/cyan]"
+    )
+    console.print(f"  rows: {counts}")
+    console.print(
+        f"  period: {summary['min_date']} .. {summary['max_date']} | "
+        f"GMV={summary['gmv_cents'] / 100:,.2f} | paid_orders={summary['paid_orders']}"
+    )
+    console.print("  next: [cyan]datapulse quality[/cyan] / [cyan]datapulse dashboard[/cyan]")
 
 
 @app.command()
@@ -222,6 +262,55 @@ def quality(
     console.print(f"  reports: [cyan]{out / 'quality_report.md'}[/cyan]")
     if report.status != "pass":
         raise typer.Exit(code=1)
+
+
+@app.command()
+def dashboard(
+    db: Annotated[
+        Path, typer.Option("--db", help="DuckDB warehouse file.")
+    ] = DEFAULT_DB_PATH,
+    quality_report: Annotated[
+        Path,
+        typer.Option(
+            "--quality-report", help="Path to the latest quality_report.json"
+        ),
+    ] = DEFAULT_REPORTS_DIR / "quality_report.json",
+    port: Annotated[int, typer.Option(help="Streamlit server port.")] = 8501,
+) -> None:
+    """Launch the Streamlit dashboard for Gold metrics and quality status."""
+    if importlib.util.find_spec("streamlit") is None:
+        console.print(
+            "[red]Streamlit is not installed.[/red] "
+            "Install dashboard extras: pip install -e '.[dashboard]'"
+        )
+        raise typer.Exit(code=1)
+    if not db.exists():
+        console.print(
+            f"[red]Warehouse database not found:[/red] {db}. "
+            "Run ingest, transform, and gold first."
+        )
+        raise typer.Exit(code=1)
+
+    app_path = Path(__file__).resolve().parent / "dashboard" / "app.py"
+    env = os.environ.copy()
+    env["DATAPULSE_DB"] = str(db.resolve())
+    env["DATAPULSE_QUALITY_REPORT"] = str(quality_report.resolve())
+    cmd = [
+        sys.executable,
+        "-m",
+        "streamlit",
+        "run",
+        str(app_path),
+        "--server.port",
+        str(port),
+        "--server.headless",
+        "true",
+    ]
+    console.print(
+        f"[bold green]Starting dashboard[/bold green] on "
+        f"[cyan]http://localhost:{port}[/cyan] (Ctrl+C to stop)"
+    )
+    subprocess.run(cmd, env=env, check=False)
 
 
 if __name__ == "__main__":

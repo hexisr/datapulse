@@ -7,6 +7,7 @@ from typer.testing import CliRunner
 from datapulse.cli import app
 from datapulse.db import connect, create_parquet_view
 from datapulse.generate import GeneratorConfig, generate_dataset
+from datapulse.gold import build_gold
 from datapulse.ingest import ingest_landing
 from datapulse.quality import run_quality
 from datapulse.transform import transform_warehouse
@@ -83,12 +84,21 @@ def test_generate_ingest_transform_quality_reconciles(tmp_path: Path) -> None:
     # Silver rebuild is deterministic/idempotent from the same Bronze input.
     second_transform = transform_warehouse(store, db_path, CONTRACTS_DIR)
     assert second_transform == first_transform
+    gold_summary = build_gold(store, db_path, REPO_ROOT / "sql" / "gold")
+    assert gold_summary["paid_orders"] == orders["paid_rows"]
+    assert gold_summary["row_counts"]["funnel_daily"] > 0
+    assert gold_summary["row_counts"]["retention_cohort"] > 0
+    assert gold_summary["row_counts"]["hourly_metrics"] > 0
 
     conn = connect(db_path)
     try:
         report = run_quality(conn, CONTRACTS_DIR, report_dir, sample_limit=3)
         assert report.status == "pass"
         assert {dataset.dataset for dataset in report.datasets} == {
+            "gold.daily_metrics",
+            "gold.funnel_daily",
+            "gold.hourly_metrics",
+            "gold.retention_cohort",
             "silver.users",
             "silver.products",
             "silver.orders",
@@ -131,6 +141,23 @@ def test_generate_ingest_transform_quality_reconciles(tmp_path: Path) -> None:
         assert scalar(
             "SELECT COUNT(*) FROM silver.events WHERE event_type = 'order_paid'"
         ) == scalar("SELECT COUNT(*) FROM silver.orders WHERE status = 'paid'")
+        assert scalar("SELECT SUM(gmv_cents)::BIGINT FROM gold.daily_metrics") == scalar(
+            "SELECT COALESCE(SUM(order_amount_cents), 0)::BIGINT "
+            "FROM silver.orders WHERE status = 'paid'"
+        )
+        assert scalar(
+            "SELECT SUM(sessions)::BIGINT FROM gold.funnel_daily "
+            "WHERE stage = 'order_paid'"
+        ) == orders["paid_rows"]
+        assert scalar(
+            "SELECT SUM(sessions)::BIGINT FROM gold.funnel_daily "
+            "WHERE stage = 'page_view'"
+        ) == scalar("SELECT COUNT(DISTINCT session_id) FROM silver.events")
+        assert scalar(
+            "SELECT COUNT(*) FROM ("
+            "SELECT session_id FROM silver.events GROUP BY session_id "
+            "HAVING COUNT(DISTINCT event_date) > 1)"
+        ) == 0
         assert scalar("SELECT COUNT(*) FROM silver.orders WHERE status = 'paid'") == (
             orders["paid_rows"]
         )
@@ -174,6 +201,7 @@ def test_quality_gate_fails_when_silver_is_tampered(tmp_path: Path) -> None:
     manifest = generate_dataset(config)
     ingest_landing(config.out_dir, store, db_path)
     transform_warehouse(store, db_path, CONTRACTS_DIR)
+    build_gold(store, db_path, REPO_ROOT / "sql" / "gold")
     assert manifest["events"]["valid_events"] > 0
 
     # Inject a duplicate into Silver and publish a new view; quality must fail.
@@ -263,6 +291,21 @@ def test_cli_runs_full_local_pipeline(tmp_path: Path) -> None:
     )
     assert result.exit_code == 0, result.output
     assert "Silver ready" in result.output
+
+    result = runner.invoke(
+        app,
+        [
+            "gold",
+            "--store",
+            str(store),
+            "--db",
+            str(db_path),
+            "--sql",
+            str(REPO_ROOT / "sql" / "gold"),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert "Gold ready" in result.output
 
     result = runner.invoke(
         app,

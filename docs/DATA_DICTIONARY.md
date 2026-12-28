@@ -90,7 +90,7 @@ data/raw/
 
 | 类型 | 含义 | 预期处理 |
 | --- | --- | --- |
-| late event | 合法事件，但 event_time 早于落地分区 1–3 天 | 保留并打迟到标记，进入正确业务日期 |
+| late session | 合法会话整体迟到：非转化会话的全部事件一起前移 1–3 天，event_time 早于落地分区；转化会话不参与 | 保留并打迟到标记，进入正确业务日期；会话不跨多个 event_date |
 | duplicate line | 与已有事件完全相同的重复行 | 按 event_id 去重 |
 | malformed_json | 截断的非法 JSON | 隔离到坏数据区并计数 |
 | missing_event_id | 缺少 event_id | 隔离 |
@@ -180,3 +180,5 @@ data/raw/
 - `data/reports/quality/quality_report.md`：适合人工查看与放进面试材料。
 
 合约字段与规则语义见 [../contracts/README.md](../contracts/README.md)。
+
+Gold 指标表（`gold.daily_metrics`、`gold.funnel_daily`、`gold.retention_cohort`、`gold.hourly_metrics`）的字段与口径见 [METRICS.md](METRICS.md)。
