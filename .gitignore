@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+.pip-cache/
+.tmp/
+pip-cache/
+pip-tmp/
+pip-ephem-*/
+
+# Project data & generated artifacts
+data/*
+!data/.gitkeep
+*.duckdb
+*.duckdb.wal
+reports/
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Secrets
+.env
+.env.*
+*.key
