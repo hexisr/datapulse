@@ -13,7 +13,10 @@ Supports three ingestion modes controlled via ``ingest_landing``:
   Bronze partitions and matching parse errors, preserves all other partitions,
   and advances watermarks monotonically without ever moving them backward.
 
-Downstream Silver and Gold layers still rebuild in full from Bronze.
+Successful runs also write ``ops.pending_changes`` so ``transform`` can
+refresh only the affected Silver landing partitions (and, through it, only
+the affected Gold business-date partitions).  Full rebuilds mark the whole
+downstream stage as pending instead of listing every partition.
 """
 
 from __future__ import annotations
@@ -32,6 +35,12 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from datapulse.changes import (
+    STAGE_TRANSFORM,
+    record_full_rebuild_pending,
+    record_pending_changes,
+    record_stage_mode,
+)
 from datapulse.db import connect, register_bronze_views
 from datapulse.generate import (
     EVENT_FIELDS,
@@ -654,12 +663,14 @@ def ingest_landing(
                 "no Landing partitions selected and Bronze store is not initialized under "
                 f"{bronze}. Run full `datapulse ingest` first."
             )
-        if not _bronze_views_ready(db):
-            conn = connect(db)
-            try:
+        views_ready = _bronze_views_ready(db)
+        conn = connect(db)
+        try:
+            if not views_ready:
                 register_bronze_views(conn, store)
-            finally:
-                conn.close()
+            record_stage_mode(conn, "ingest", mode)
+        finally:
+            conn.close()
         users_count, products_count = _dimension_counts_from_bronze(bronze)
         total_errors = _parse_errors_count_from_bronze(bronze)
         return _build_summary(
@@ -790,6 +801,19 @@ def ingest_landing(
     try:
         register_bronze_views(conn, store)
         _upsert_watermarks(conn, watermark_updates, ingested_at)
+        if mode == "full":
+            record_full_rebuild_pending(conn, STAGE_TRANSFORM, ingested_at)
+        else:
+            record_pending_changes(
+                conn,
+                STAGE_TRANSFORM,
+                {
+                    "events": [dt.isoformat() for dt in new_event_dates],
+                    "orders": [dt.isoformat() for dt in new_order_dates],
+                },
+                recorded_at=ingested_at,
+            )
+        record_stage_mode(conn, "ingest", mode, recorded_at=ingested_at)
     finally:
         conn.close()
 

@@ -78,7 +78,7 @@ datapulse dashboard
 ### 第 4 步：质量门禁面板与诚实收尾（4:15 – 5:00）
 - 滚到页面最底部 `数据质量门禁` 面板：展示 8 张表（4 张 Silver + 4 张 Gold）、107 项检查全部 `PASS`、`0 / 0` 阻断失败/告警。
 - 按 `Ctrl+C` 停止看板（或切回编辑器），用一句话收尾：
-  > “这就是完整的本地端到端链路。目前增量和回填做在了 Landing 到 Bronze 层，Silver 和 Gold 仍是全量重建，未来 M3 后续和 M4 会补全下游增量、调度器和分布式基准测试。”
+  > “这就是完整的本地端到端链路。目前增量与回填已经从 Landing 贯通到 Bronze、Silver 和 Gold：Silver 按落地日期分区、Gold 按业务日期/队列分区，无新分区时下游 no-op；订单有效性和维度变化会反查历史事件，迟到窗口按真实业务日期传播。诚实的边界是 retention_cohort 仍是全局计算后按队列增量写回，维度小表全量刷新，失败重试、调度器和分布式基准测试还在后续里程碑。”
 
 ---
 
@@ -91,7 +91,7 @@ datapulse dashboard
   - `src/datapulse/`：管道与 CLI 核心模块
   - `contracts/`：8 份 YAML 质量契约
   - `sql/gold/`：4 个独立 Gold SQL 模型
-  - `tests/`：8 个测试文件（56 个用例）
+  - `tests/`：9 个测试文件（61 个用例）
 - 快速打开 [../contracts/silver_orders.yaml](../contracts/silver_orders.yaml) 与 [../sql/gold/funnel_daily.sql](../sql/gold/funnel_daily.sql)，点明“**契约同时驱动转换隔离和最终门禁**”和“**SQL 单独文件管理口径**”。
 
 ### 阶段 2：分阶段运行与全链路对账（1:00 – 3:30）
@@ -171,10 +171,10 @@ datapulse dashboard
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-- 展示 56 个测试通过与 `ruff` 零警告；并顺带打开 [../.github/workflows/ci.yml](../.github/workflows/ci.yml) 说明该检查已固化进 CI 配置，且已在 GitHub Actions 远端运行通过。
+- 展示 61 个测试通过与 `ruff` 零警告；并顺带打开 [../.github/workflows/ci.yml](../.github/workflows/ci.yml) 说明该检查已固化进 CI 配置，且已在 GitHub Actions 远端运行通过。
 
 ### 阶段 6：总结边界与下步演进（9:30 – 10:00）
-- 诚实总结：当前已完成 M0–M2 与 M3 核心工程化（元数据、Landing→Bronze 增量/回填、CI 配置），未做 Silver/Gold 增量存储、失败重试、调度器集成与千万级 Spark/流式压测。随后进入 QA 问答。
+- 诚实总结：当前已完成 M0–M2 与 M3 核心工程化（元数据、端到端增量/回填、CI 配置）；retention 全局计算后按队列增量写回、维度小表全量刷新、无 CDC/upsert。未做失败重试、调度器集成与千万级 Spark/流式压测。随后进入 QA 问答。
 
 ---
 

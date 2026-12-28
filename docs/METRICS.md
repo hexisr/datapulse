@@ -95,7 +95,10 @@
 - 不建模退款、退货、运费、税费、优惠券核销、多币种；`order_amount_cents` 已扣除订单折扣。
 - MVP 一个订单只包含一个商品，因此 AOV 也近似等于单件成交价。
 - 不建模跨设备/跨账号身份合并，用户即 `user_id`。
-- 当前 Gold 表为全量重建结果；增量更新、回填与调度在 M3 实现。
+- Gold 表按业务日期/队列分区存储。默认 `datapulse run`（以及 `gold --full`）仍全量重建；`datapulse run --incremental`、`datapulse backfill` 和跟随增量 ingest 的手动 `transform`/`gold` 只刷新受影响窗口，所有指标公式与 SQL 模型不变。
+- 迟到事件按真实 `event_date` 进入受影响集合；回填目标落地日期 D 会刷新由旧/新 Silver 行实际 `event_date` / `order_date` / `paid_date` 决定的业务日期窗口（生成器当前注入 1–3 天迟到，因此可能覆盖 D 之前 1–3 天，但窗口不硬编码）。
+- `retention_cohort` 因首次支付日与最大支付日依赖全量支付订单，只要订单 Silver 分区变化就完整计算 retention SQL，再按 `cohort_date` 逐行比较只重写变化队列；这是“全局计算、按队列增量写回”，不是聚合层完全增量。
+- 无新增/回填 Landing 分区时 transform/gold 为 no-op，不重写任何 Silver/Gold 文件，质量门禁仍执行；空增量和重复回填幂等，不会重复计数。结构与边界见 [ADR 0002](ADR/0002-incremental-silver-gold.md)。
 
 ## 7. 质量与对账
 
@@ -108,3 +111,4 @@ Gold 层有 4 份质量契约（共 48 个检查）：日期/阶段非空、日�
 - 首购队列人数与独立重算一致；所有队列人数之和等于去重支付用户数；D0 = 100%；逐行 retained_users/retention_rate 与独立重算一致；不输出不可观测偏移。
 - 分时事件数/支付订单/GMV 合计与 Silver 全量一致；无重复 `(date, hour)`；小时在 0–23；`paid_orders > 0` 当且仅当 `gmv_cents > 0`。
 - 对 Silver 数据篡改后质量门禁必须变为 FAIL（门禁失效测试）。
+- 增量端到端测试额外验证：events/orders 异步到达后事件重新校验、最终 Silver/Gold（4 张表）与同输入全量重建逐行一致、回填只改目标窗口且重复执行幂等。
