@@ -147,14 +147,14 @@ Quarantine = 业务校验失败 + 重复移除 + 解析失败
 - 编排与运行元数据：`datapulse run` 成功路径与四阶段共享 `run_id`、阶段异常即时阻断、质量门禁阻断与 `warn` 放行、单阶段 CLI 与非管道命令行为区分、重复运行无主键冲突且数值稳定（`tests/test_pipeline_run.py`）。
 - 增量摄取与回填：`ops.ingest_watermarks` 建表与抗目录重建、增量分区过滤与幂等 no-op、跨源异步到达、增量结果与完整全量重建等价、历史回填不退水位线与 `parse_errors` 按日期防重、非法参数拒绝与中途中止无副作用、`datapulse ingest --incremental` / `run --incremental` / `backfill` 成功与失败路径（`tests/test_incremental.py`）。
 - Gold：每日/漏斗/留存/小时指标与独立 SQL 重算逐项对账；形成 107 项质量检查（4 张 Silver + 4 张 Gold）。
-- 看板：AppTest 渲染核心指标、日期筛选、缺失数据库错误提示；当前共 56 个测试。
+- 看板：AppTest 渲染核心指标、日期筛选、缺失数据库错误提示；当前共 66 个测试（含 10 个基准纯函数轻量测试）。
 
 ## 5. 已知边界（会被面试官追问，提前准备）
 
 1. **Silver / Gold 仍从 Bronze 全量重建**：M3b 已落地 Landing → Bronze 增量摄取（`ops.ingest_watermarks`）、日期范围回填及 `datapulse run --incremental` / `datapulse backfill` 编排，但 `transform_warehouse` 与 `build_gold` 仍每次全量重建 Silver 与 Gold，尚未实现端到端增量存储。
 2. 质量引擎是行级规则 + `min_rows`；Gold 指标对账目前通过测试独立重算验证，尚未做成通用质量规则。新鲜度、行数异常与通用跨表对账在 M3 后续扩展。
 3. 隔离区保留业务列与原因，只有解析失败的行保留 `raw_line`；不是完整的原始字节重放系统。
-4. 仍是单机 DuckDB；千万级/流式扩展在 M4 用 Spark/Flink 对比并记录基准。
+4. 仍是单机 DuckDB；本地 10 万 / 100 万 / 1000 万事件的规模基准已完成（见 [BENCHMARKS.md](BENCHMARKS.md)），但 Spark/Flink 对比、流式扩展与更大规模尚未实现。
 5. M3 已补充 `datapulse run` / `backfill` CLI 串联执行与 GitHub Actions CI 工作流（`ruff check .` + `pytest`）；CI 已在 GitHub Actions 远端运行通过。失败重试、Prefect/Dagster 调度、告警通知与容器部署仍在后续范围。
 6. 漏斗按 `event_date + session_id` 定义；如果真实业务会话跨越午夜，需要先定义会话归属日（如按会话开始日或最晚事件日）并在 Silver 中派生 `session_date`，当前合成数据保证会话不跨天并有测试断言。
 7. Gold 留存为购买队列留存；没有活跃留存或登录留存，也未处理多商品订单、退款与币种。

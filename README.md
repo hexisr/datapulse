@@ -4,7 +4,7 @@
 
 > 端到端电商数据管道与指标平台 —— 面向数据工程 / 数据开发岗位的开源作品集项目
 
-> 状态：**M0–M2 完成，M3 进行中，M5 求职文档已补齐（演示视频与最终打磨待完成）**。本地已可运行 `generate → datapulse run / backfill → dashboard`：合成数据生成、Bronze/Silver/Gold 分层、Landing→Bronze 增量摄取与水位线（`ops.ingest_watermarks`）、日期范围回填（`datapulse backfill`）、数据质量契约与隔离区、指标集市、`ops.pipeline_runs` 运行元数据、Streamlit 看板与 GitHub Actions CI 工作流均已落地（GitHub Actions 远端 CI 已运行通过）；当前 Silver 与 Gold 仍从 Bronze 全量重建，端到端 Silver/Gold 增量存储、失败重试与 Prefect/Dagster 调度将在 M3 后续推进；面试问答、演示脚本与简历要点已整理至 `docs/`，演示视频与最终打磨待完成。
+> 状态：**M0–M2 完成，M3 进行中，M4 规模基准与报告已完成（10 万 / 100 万 / 1000 万事件本机真实运行，1000 万为单次运行且已完成），M5 求职文档已补齐（演示视频与最终打磨待完成）**。本地已可运行 `generate → datapulse run / backfill → dashboard`：合成数据生成、Bronze/Silver/Gold 分层、Landing→Bronze 增量摄取与水位线（`ops.ingest_watermarks`）、日期范围回填（`datapulse backfill`）、数据质量契约与隔离区、指标集市、`ops.pipeline_runs` 运行元数据、Streamlit 看板与 GitHub Actions CI 工作流均已落地（GitHub Actions 远端 CI 已运行通过）；当前 Silver 与 Gold 仍从 Bronze 全量重建，端到端 Silver/Gold 增量存储、失败重试与 Prefect/Dagster 调度将在 M3 后续推进；**M4 目前只完成可复现规模基准与 [docs/BENCHMARKS.md](docs/BENCHMARKS.md) 报告，Docker、Kafka/Redpanda + PySpark/Flink 流式作业及流批一致性校验尚未实现**；面试问答、演示脚本与简历要点已整理至 `docs/`，演示视频与最终打磨待完成。
 
 ![DataPulse 数据驾驶舱](docs/images/dashboard.png)
 
@@ -37,7 +37,7 @@
 | 看板 | Streamlit 数据驾驶舱：核心 KPI、GMV 趋势、会话漏斗、队列留存热力图、分时流量与成交、明细导出、质量门禁面板 |
 | 工程化 | CLI（含 `datapulse run` 串联编排）、`ops.pipeline_runs` 运行元数据、pytest 单元/集成测试（含 Streamlit AppTest）、ruff、GitHub Actions CI |
 
-**MVP 明确不做**：不接真实用户数据，不宣称生产级高可用，不追求“大而全”的组件堆砌；流式与 Spark/Flink 放到后续里程碑。
+**MVP 明确不做**：不接真实用户数据，不宣称生产级高可用，不追求“大而全”的组件堆砌；流式与 Spark/Flink 仍为未完成里程碑（M4 目前只完成本地规模基准与报告）。
 
 ## 计划技术栈
 
@@ -115,6 +115,18 @@ Gold 产出：`daily_metrics` 10 行、`funnel_daily` 50 行、`retention_cohort
 
 最终 **8 张表（4 Silver + 4 Gold）、107 个质量检查项全部 PASS**，报告在 `data/reports/quality/`（本地生成，不入库）。可把上述数字与 `data/raw/_manifest.json` 中注入数量对账，测试也做了同样的断言。
 
+### 规模基准摘要（10 万 / 100 万 / 1000 万事件）
+
+2026-12-28 在本机真实运行（Windows 11、Intel i7-14650HX 16 核 / 24 线程、15.61 GiB RAM、Python 3.12.14、DuckDB 2.0.1、seed=42、30 天、2026-11-29 ~ 2026-12-28）；**1000 万有效事件规模已完成**，1000 万为单次运行：
+
+| 目标有效事件 | 实际有效事件 | Landing 事件原始行 | 四阶段管道耗时 | generate + 管道总耗时 | 峰值 RSS | 工作区磁盘 | 质量门禁 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 10 万 | 99,884 | 101,102 | 5.16 s（3 次中位数） | 6.54 s（3 次中位数） | 420.9 MiB（3 次最大） | 31.4 MiB | 107/107 PASS |
+| 100 万 | 1,001,187 | 1,013,218 | 14.02 s（3 次中位数） | 22.74 s（3 次中位数） | 814.0 MiB（3 次最大） | 283.7 MiB | 107/107 PASS |
+| 1000 万 | 10,005,023 | 10,125,093 | 115.47 s（单次） | 197.83 s（单次） | 3.39 GiB（单次） | 2.72 GiB | 107/107 PASS |
+
+完整方法、环境、分阶段瓶颈分析、可扩展性与 Spark/Flink 演进建议、边界说明见 [docs/BENCHMARKS.md](docs/BENCHMARKS.md)；可复现脚本为 [benchmarks/benchmark_pipeline.py](benchmarks/benchmark_pipeline.py)，原始 JSON/Markdown 结果在 [benchmarks/results/](benchmarks/results/)。数据是合成数据、单机本地测量，不代表生产级大数据性能；没有做 Spark/Flink 流式对照。
+
 字段定义、脏数据类型和预期处理见 [docs/DATA_DICTIONARY.md](docs/DATA_DICTIONARY.md)；分层设计、去重与隔离语义见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；指标口径见 [docs/METRICS.md](docs/METRICS.md)。
 
 ## 当前仓库结构
@@ -123,11 +135,15 @@ Gold 产出：`daily_metrics` 10 行、`funnel_daily` 50 行、`retention_cohort
 datapulse/
 ├── .github/workflows/
 │   └── ci.yml            # GitHub Actions：ruff check + pytest
+├── benchmarks/
+│   ├── benchmark_pipeline.py  # 可复现规模基准入口
+│   └── results/               # 10 万 / 100 万 / 1000 万真实运行 JSON/Markdown
 ├── src/datapulse/        # Python 包
 │   ├── cli.py            # datapulse 命令入口
 │   ├── config.py         # 路径与运行配置
 │   ├── db.py             # DuckDB 连接、Parquet 视图
 │   ├── generate.py       # 合成数据生成
+│   ├── benchmarking.py   # 规模基准、内存采样与报告生成
 │   ├── ingest.py         # 原始层 → Bronze
 │   ├── transform.py      # Bronze → Silver + 隔离区
 │   ├── gold.py           # Silver → Gold 指标集市
@@ -137,7 +153,7 @@ datapulse/
 ├── sql/gold/             # 4 个 Gold SQL 模型
 ├── contracts/            # 数据质量契约（YAML）与规则说明
 ├── tests/                # 单元、端到端、编排元数据、指标对账、看板测试
-├── docs/                 # 章程、路线图、架构、数据字典、指标口径、求职材料、看板截图
+├── docs/                 # 章程、路线图、架构、数据字典、指标口径、规模基准、求职材料、看板截图
 ├── .streamlit/config.toml
 ├── data/                 # 本地数据（不入库，仅保留 .gitkeep）
 ├── pyproject.toml
@@ -170,7 +186,11 @@ datapulse/
   - [x] Landing → Bronze 增量摄取与水位线（`ops.ingest_watermarks`）、日期范围回填（`datapulse backfill`）及 `datapulse run --incremental`（Silver/Gold 仍从 Bronze 全量重建）
   - [ ] 端到端 Silver / Gold 增量存储、失败重试
   - [ ] Prefect 或 Dagster 本地编排集成
-- [ ] M4：Spark / 流式扩展与性能基准
+- [ ] M4：Spark / 流式扩展与性能基准（进行中；本地规模基准已完成）
+  - [x] 可复现规模基准脚本与报告（[docs/BENCHMARKS.md](docs/BENCHMARKS.md)；10 万 / 100 万 / 1000 万事件本机真实运行，1000 万为单次运行且已完成）
+  - [ ] Docker 环境
+  - [ ] Kafka/Redpanda + PySpark 或 Flink 流式作业
+  - [ ] 流批结果一致性校验与延迟指标
 - [ ] M5：演示视频、架构图与面试材料（求职文档已补齐，演示视频与最终打磨待完成）
   - [x] 面试问答、追问陷阱与代码走读（[docs/INTERVIEW_GUIDE.md](docs/INTERVIEW_GUIDE.md)）
   - [x] 5 分钟 / 10 分钟演示脚本（[docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md)）
