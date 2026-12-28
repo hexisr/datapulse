@@ -3,7 +3,7 @@
 > 适用对象：大数据专业，预计 2029 年或更晚毕业，每周可投入 10–20 小时。
 > 原则：**不赶进度，不堆烂尾项目；实习前有能讲的深度，校招前有可验证的成果。**
 >
-> 当前进度（2026-12-28）：**M0–M2 已完成，M3 进行中，M5 求职文档部分完成**。M3 已实现 `ops.pipeline_runs` 运行元数据、`ops.ingest_watermarks` 水位线、Landing→Bronze 增量摄取与日期范围回填、`datapulse run --incremental` / `datapulse backfill` 编排与 GitHub Actions CI 工作流（共 56 个测试，CI 待首次远端运行验证），当前 Silver 与 Gold 仍从 Bronze 全量重建，端到端 Silver/Gold 增量存储、失败重试与 Prefect/Dagster 调度待推进；M5 已补齐面试问答、演示脚本与中英文简历要点，架构图导出、演示视频与最终打磨待完成。
+> 当前进度（2026-12-28）：**M0–M2 已完成，M3 进行中，M5 求职文档部分完成**。M3 已实现 `ops.pipeline_runs` 运行元数据、`ops.ingest_watermarks` 水位线、Landing→Bronze 增量摄取与日期范围回填、`datapulse run --incremental` / `datapulse backfill` 编排与 GitHub Actions CI 工作流（共 56 个测试，GitHub Actions 远端 CI 已运行通过），当前 Silver 与 Gold 仍从 Bronze 全量重建，端到端 Silver/Gold 增量存储、失败重试与 Prefect/Dagster 调度待推进；M5 已补齐面试问答、演示脚本与中英文简历要点，架构图导出、演示视频与最终打磨待完成。
 
 ## 1. 岗位能力倒推
 
@@ -81,13 +81,13 @@
 - [x] 运行元数据表 `ops.pipeline_runs`（在 `warehouse.duckdb` 记录 `run_id`、阶段、状态、UTC 起止时间、耗时、摘要 JSON 与错误，目录重建不清理）。
 - [x] `datapulse run` 串联命令（依次执行 `ingest → transform → gold → quality`，共享 `run_id`，异常或质量门禁失败立即阻断并记录）。
 - [x] 重复运行幂等与数值稳定验证（无主键冲突，重复执行结果一致）。
-- [x] GitHub Actions CI 工作流（`push` / `pull_request` 运行 `ruff check .` 与 `pytest`；本地 YAML 与测试已验证，远端待推送后触发）。
+- [x] GitHub Actions CI 工作流（`push` / `pull_request` 运行 `ruff check .` 与 `pytest`；本地与 GitHub Actions 远端均已验证通过）。
 - [x] Landing → Bronze 增量摄取与水位线机制（`ops.ingest_watermarks` 按 `events` / `orders` 维护 `landing_date` 水位线，无新分区时幂等 no-op，并与全量重建等价）。
 - [x] 日期范围回填与增量串联（`datapulse ingest --incremental` / `--start-date --end-date`、`datapulse run --incremental`、`datapulse backfill`，按日期维护 `parse_errors`、水位线只进不退且共享四阶段 `run_id`）。
 - [ ] 端到端 Silver / Gold 增量存储模型（当前 Silver 与 Gold 仍从 Bronze 全量重建）。
 - [ ] 失败重试机制。
 - [ ] 集成 Prefect 或 Dagster（本地可运行）。
-- 验收：同批次重跑指标一致；坏数据触发质量门禁；CI 绿灯（已通过本地编排、增量/回填、元数据、门禁测试与 pytest/ruff；CI 工作流已就绪，远端绿灯待首次 push 验证；端到端 Silver/Gold 增量、失败重试与 Prefect/Dagster 待补）。
+- 验收：同批次重跑指标一致；坏数据触发质量门禁；CI 绿灯（本地与 GitHub Actions 远端 CI 均通过；端到端 Silver/Gold 增量、失败重试与 Prefect/Dagster 待补）。
 
 ### M4 规模化与流式
 

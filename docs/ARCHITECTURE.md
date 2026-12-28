@@ -155,6 +155,6 @@ Quarantine = 业务校验失败 + 重复移除 + 解析失败
 2. 质量引擎是行级规则 + `min_rows`；Gold 指标对账目前通过测试独立重算验证，尚未做成通用质量规则。新鲜度、行数异常与通用跨表对账在 M3 后续扩展。
 3. 隔离区保留业务列与原因，只有解析失败的行保留 `raw_line`；不是完整的原始字节重放系统。
 4. 仍是单机 DuckDB；千万级/流式扩展在 M4 用 Spark/Flink 对比并记录基准。
-5. M3 已补充 `datapulse run` / `backfill` CLI 串联执行与 GitHub Actions CI 工作流（`ruff check .` + `pytest`）；CI 的 YAML、pytest 与 ruff 已在本地验证，远端尚未首次运行。失败重试、Prefect/Dagster 调度、告警通知与容器部署仍在后续范围。
+5. M3 已补充 `datapulse run` / `backfill` CLI 串联执行与 GitHub Actions CI 工作流（`ruff check .` + `pytest`）；CI 已在 GitHub Actions 远端运行通过。失败重试、Prefect/Dagster 调度、告警通知与容器部署仍在后续范围。
 6. 漏斗按 `event_date + session_id` 定义；如果真实业务会话跨越午夜，需要先定义会话归属日（如按会话开始日或最晚事件日）并在 Silver 中派生 `session_date`，当前合成数据保证会话不跨天并有测试断言。
 7. Gold 留存为购买队列留存；没有活跃留存或登录留存，也未处理多商品订单、退款与币种。

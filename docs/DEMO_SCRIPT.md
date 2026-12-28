@@ -171,7 +171,7 @@ datapulse dashboard
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-- 展示 56 个测试通过与 `ruff` 零警告；并顺带打开 [../.github/workflows/ci.yml](../.github/workflows/ci.yml) 说明该检查已固化进 CI 配置（但如实说明还未推远端触发）。
+- 展示 56 个测试通过与 `ruff` 零警告；并顺带打开 [../.github/workflows/ci.yml](../.github/workflows/ci.yml) 说明该检查已固化进 CI 配置，且已在 GitHub Actions 远端运行通过。
 
 ### 阶段 6：总结边界与下步演进（9:30 – 10:00）
 - 诚实总结：当前已完成 M0–M2 与 M3 核心工程化（元数据、Landing→Bronze 增量/回填、CI 配置），未做 Silver/Gold 增量存储、失败重试、调度器集成与千万级 Spark/流式压测。随后进入 QA 问答。

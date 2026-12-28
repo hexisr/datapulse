@@ -20,7 +20,7 @@
 > 1. **Landing → Bronze**：原始层有维度 CSV、事件 JSONL 和订单 CSV，按落地日期 `dt=` 分区。`datapulse ingest` 逐行容错解析 JSON，把格式损坏的行送入 `parse_errors.parquet`，其余字段原样保存为字符串写进 ZSTD 压缩的 Parquet，避免单条坏数据打断整批任务。
 > 2. **Bronze → Silver + Quarantine**：`datapulse transform` 用 `TRY_CAST` 做类型转换，并用一套 YAML 契约（[contracts/](../contracts/README.md)）把行级规则编译成 SQL 布尔表达式打标。不合格行进入隔离区 `silver.quarantine_*` 并带上逗号分隔的失败原因 `reasons`；合格行按主键做确定性去重（保留 `(landing_date, source_file, line_no)` 最早的一条），被淘汰的重复行同样进隔离区。这样原始行数恒等于 Silver 行数加隔离区行数，7 天基准运行下 39,379 条原始事件精确拆分为 38,905 条 Silver 和 474 条隔离（388 重复 + 10 非法 JSON + 76 业务校验失败），772 笔订单拆分为 759 条 Silver（676 支付 + 83 取消）和 13 条隔离。
 > 3. **Silver → Gold + 看板**：`datapulse gold` 执行 `sql/gold/` 下的 4 个独立 SQL 模型，产出 `daily_metrics`、`funnel_daily`、`retention_cohort` 和 `hourly_metrics`，口径严格区分 `event_date`、`order_date` 和 `paid_date`（全部显式换算到 `Asia/Shanghai`）。随后 `datapulse quality` 用同一份 YAML 契约对 4 张 Silver 和 4 张 Gold 表做 107 项检查，阻断级失败直接返回退出码 1。Streamlit 看板只读 Gold 表和质量报告 JSON，与上游解耦。
-> 4. **编排、增量与可验证性**：我在 DuckDB 的 `ops` schema 中实现了 `ops.pipeline_runs` 记录每次串联运行的 `run_id`、阶段耗时与错误摘要，以及 `ops.ingest_watermarks` 维护 Landing 到 Bronze 的按源水位线，支持 `datapulse run --incremental` 幂等空跑与 `datapulse backfill` 历史日期范围回填（水位线只进不退）。整个项目配了 56 个 `pytest` 测试和 `ruff` 检查，以及配置好的 GitHub Actions CI 工作流。
+> 4. **编排、增量与可验证性**：我在 DuckDB 的 `ops` schema 中实现了 `ops.pipeline_runs` 记录每次串联运行的 `run_id`、阶段耗时与错误摘要，以及 `ops.ingest_watermarks` 维护 Landing 到 Bronze 的按源水位线，支持 `datapulse run --incremental` 幂等空跑与 `datapulse backfill` 历史日期范围回填（水位线只进不退）。整个项目配了 56 个 `pytest` 测试和 `ruff` 检查，以及已在 GitHub Actions 远端跑通的 CI 工作流。
 >
 > **关于目前的边界**：当前增量与按分区替换只落在了 Landing → Bronze 阶段，Silver 和 Gold 仍从 Bronze 全量重建；失败重试和 Prefect/Dagster 调度也还在后续计划中。我做这些取舍是因为在几万行本地规模下先打磨好建模、口径对账和质量门禁，比过早引入重型调度和分布式框架更有实质工程价值。”
 
@@ -176,7 +176,7 @@
 
 #### Q16：GitHub Actions CI 配置了什么？`ruff` 和 `pydantic` 起什么作用？
 **参考答案**：
-- [../.github/workflows/ci.yml](../.github/workflows/ci.yml) 配置了在 `push` 和 `pull_request` 时于 `ubuntu-latest` + Python 3.12 环境下安装 `.[dev,dashboard]`，依次运行 `ruff check .` 和 `pytest`。**需要如实说明**：目前该工作流和本地 `pytest`（56 个用例）/`ruff` 均已本地验证通过，但仓库尚未 push 到 GitHub 远端触发首次在线 CI 跑绿。
+- [../.github/workflows/ci.yml](../.github/workflows/ci.yml) 配置了在 `push` 和 `pull_request` 时于 `ubuntu-latest` + Python 3.12 环境下安装 `.[dev,dashboard]`，依次运行 `ruff check .` 和 `pytest`。仓库已推送至 GitHub，**首次远端 CI 运行已通过**（`lint-and-test` 作业成功，覆盖 56 个 `pytest` 用例与 `ruff check .`）。
 - `ruff` 统一代码风格与常见静态缺陷检查（`E`, `F`, `I`, `UP`, `B`）；`pydantic` 在 `quality/models.py` 和 `runs.py` 中对 YAML 契约和运行结果做强 Schema 校验，把配置错误拦在解析阶段而不是运行半途。
 
 #### Q17：看板为什么只读 Gold 和报告文件？目前的性能瓶颈在哪里？
@@ -233,7 +233,7 @@
 ### 陷阱 7：“GitHub Actions CI 已经跑绿了吗？有没有做过千万级性能测试？”
 - **千万别这样答**：“CI 全绿了，千万级也能秒级跑完。”
 - **诚实且加分的答法**：
-  > “实事求是地说：`.github/workflows/ci.yml` 工作流已经写好并核对过命令（`ruff check .` 和 `pytest`），本地 56 个测试和 lint 全过，但**还没有推送到 GitHub 远端实际跑过 Actions**，所以不能宣称远端 CI 已经跑绿。同样，千万级性能基准测试是 M4 里程碑的任务，目前只用 7 天约 4 万事件做过参考运行，没有用千万级真实运行数字支撑性能结论，所以简历和介绍里我都只写本地可复现的实际数字。”
+   > “CI 方面，`.github/workflows/ci.yml` 已推送到 GitHub 并实际运行通过：`ruff check .` 和 56 个 `pytest` 测试在 `ubuntu-latest` 上全部成功。但千万级性能基准测试是 M4 里程碑的任务，目前只用 7 天约 4 万事件做过参考运行，没有用千万级真实运行数字支撑性能结论，所以简历和介绍里我只写本地可复现的实际数字。”
 
 ---
 
@@ -270,4 +270,4 @@
 - [ ] **亲手改一处代码/契约**：尝试在 `contracts/silver_orders.yaml` 临时加一个严格规则或改坏测试数据，观察 `datapulse quality` 如何输出 FAIL 与退出码 1（演示后记得改回原状）。
 - [ ] **白板手写核心 SQL**：能不看文件写出两段 SQL——（1）Silver 按主键确定性去重 `ROW_NUMBER()`；（2）会话级严格漏斗或首次支付队列 `D0–D7` 留存。
 - [ ] **熟背关键数字与对账公式**：`39,379 = 38,905 + 474`、`772 = 759 + 13`、GMV `¥389,477.62` / 支付订单 `676`、8 张表 `107` 项质量检查、669 vs 688 → 676 的跨天会话修复经历。
-- [ ] **核对诚实边界**：能脱口而出“哪些已做（Landing→Bronze 增量与回填、`ops.pipeline_runs`、56 测试、本地 CI 配置）”、“哪些没做（Silver/Gold 增量、自动重试、Prefect/Dagster、Spark/Flink、远端 CI 跑绿、压测）”。
+- [ ] **核对诚实边界**：能脱口而出“哪些已做（Landing→Bronze 增量与回填、`ops.pipeline_runs`、56 测试、GitHub Actions 远端 CI 已跑绿）”、“哪些没做（Silver/Gold 增量、自动重试、Prefect/Dagster、Spark/Flink、千万级压测）”。

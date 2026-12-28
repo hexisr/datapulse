@@ -1,8 +1,10 @@
 # DataPulse
 
+[![CI](https://github.com/hexisr/datapulse/actions/workflows/ci.yml/badge.svg)](https://github.com/hexisr/datapulse/actions/workflows/ci.yml)
+
 > 端到端电商数据管道与指标平台 —— 面向数据工程 / 数据开发岗位的开源作品集项目
 
-> 状态：**M0–M2 完成，M3 进行中，M5 求职文档已补齐（演示视频与最终打磨待完成）**。本地已可运行 `generate → datapulse run / backfill → dashboard`：合成数据生成、Bronze/Silver/Gold 分层、Landing→Bronze 增量摄取与水位线（`ops.ingest_watermarks`）、日期范围回填（`datapulse backfill`）、数据质量契约与隔离区、指标集市、`ops.pipeline_runs` 运行元数据、Streamlit 看板与 GitHub Actions CI 工作流均已落地（CI 待首次远端运行验证）；当前 Silver 与 Gold 仍从 Bronze 全量重建，端到端 Silver/Gold 增量存储、失败重试与 Prefect/Dagster 调度将在 M3 后续推进；面试问答、演示脚本与简历要点已整理至 `docs/`，演示视频与最终打磨待完成。
+> 状态：**M0–M2 完成，M3 进行中，M5 求职文档已补齐（演示视频与最终打磨待完成）**。本地已可运行 `generate → datapulse run / backfill → dashboard`：合成数据生成、Bronze/Silver/Gold 分层、Landing→Bronze 增量摄取与水位线（`ops.ingest_watermarks`）、日期范围回填（`datapulse backfill`）、数据质量契约与隔离区、指标集市、`ops.pipeline_runs` 运行元数据、Streamlit 看板与 GitHub Actions CI 工作流均已落地（GitHub Actions 远端 CI 已运行通过）；当前 Silver 与 Gold 仍从 Bronze 全量重建，端到端 Silver/Gold 增量存储、失败重试与 Prefect/Dagster 调度将在 M3 后续推进；面试问答、演示脚本与简历要点已整理至 `docs/`，演示视频与最终打磨待完成。
 
 ![DataPulse 数据驾驶舱](docs/images/dashboard.png)
 
@@ -47,7 +49,7 @@
 | 校验 | 自研轻量数据契约引擎 | 同时驱动 Silver 隔离与质量门禁；后续可抽离为独立开源工具 |
 | 看板 | Streamlit + Altair | 快速做出可演示的内部指标看板 |
 | 测试 | pytest + ruff | 生成器、质量规则、指标对账、看板渲染均有测试 |
-| 持续集成 | GitHub Actions | 已配置 `push` / `pull_request` 运行 `ruff check .` 与 `pytest`（待首次远端验证） |
+| 持续集成 | GitHub Actions | 已配置 `push` / `pull_request` 运行 `ruff check .` 与 `pytest`（已在 GitHub Actions 远端运行通过） |
 
 ## 快速开始
 
@@ -164,7 +166,7 @@ datapulse/
   - [x] Streamlit 看板、看板测试与截图
 - [ ] M3：编排、增量、幂等与 CI（进行中）
   - [x] `ops.pipeline_runs` 运行元数据与 `datapulse run` 串联执行
-  - [x] GitHub Actions CI 工作流（`ruff check .` + `pytest`；待推送后远端验证）
+  - [x] GitHub Actions CI 工作流（`ruff check .` + `pytest`；已在 GitHub Actions 远端运行通过）
   - [x] Landing → Bronze 增量摄取与水位线（`ops.ingest_watermarks`）、日期范围回填（`datapulse backfill`）及 `datapulse run --incremental`（Silver/Gold 仍从 Bronze 全量重建）
   - [ ] 端到端 Silver / Gold 增量存储、失败重试
   - [ ] Prefect 或 Dagster 本地编排集成
