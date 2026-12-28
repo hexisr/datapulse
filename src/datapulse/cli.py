@@ -22,12 +22,14 @@ from datapulse.config import (
     DEFAULT_REPORTS_DIR,
     DEFAULT_STORE_DIR,
 )
-from datapulse.db import connect
 from datapulse.generate import GeneratorConfig, generate_dataset
-from datapulse.gold import build_gold
-from datapulse.ingest import ingest_landing
-from datapulse.quality import run_quality
-from datapulse.transform import transform_warehouse
+from datapulse.runs import (
+    run_gold_stage,
+    run_ingest_stage,
+    run_pipeline,
+    run_quality_stage,
+    run_transform_stage,
+)
 
 app = typer.Typer(
     name="datapulse",
@@ -129,11 +131,11 @@ def ingest(
     ] = DEFAULT_DB_PATH,
 ) -> None:
     """Ingest Landing JSONL/CSV into Bronze Parquet."""
-    try:
-        summary = ingest_landing(raw, store, db)
-    except (FileNotFoundError, ValueError) as exc:
-        console.print(f"[red]Ingest failed:[/red] {exc}")
-        raise typer.Exit(code=1) from exc
+    stage_result = run_ingest_stage(raw, store, db)
+    if stage_result.status != "success" or stage_result.summary is None:
+        console.print(f"[red]Ingest failed:[/red] {stage_result.error}")
+        raise typer.Exit(code=1)
+    summary = stage_result.summary
     console.print(
         f"[bold green]Bronze ready[/bold green] at [cyan]{store / 'bronze'}[/cyan]"
     )
@@ -148,6 +150,7 @@ def ingest(
         f"  parse errors: {summary['parse_errors']} "
         f"({summary['parse_error_sources']})"
     )
+    console.print(f"  run_id: [dim]{stage_result.run_id}[/dim]")
     console.print("  next: [cyan]datapulse transform[/cyan]")
 
 
@@ -164,11 +167,11 @@ def transform(
     ] = DEFAULT_CONTRACTS_DIR,
 ) -> None:
     """Build typed Silver tables and quarantine invalid/duplicate rows."""
-    try:
-        summary = transform_warehouse(store, db, contracts)
-    except (FileNotFoundError, ValueError) as exc:
-        console.print(f"[red]Transform failed:[/red] {exc}")
-        raise typer.Exit(code=1) from exc
+    stage_result = run_transform_stage(store, db, contracts)
+    if stage_result.status != "success" or stage_result.summary is None:
+        console.print(f"[red]Transform failed:[/red] {stage_result.error}")
+        raise typer.Exit(code=1)
+    summary = stage_result.summary
     console.print(
         f"[bold green]Silver ready[/bold green] at [cyan]{store / 'silver'}[/cyan]"
     )
@@ -184,6 +187,7 @@ def transform(
             f"{summary[f'{name}_quarantine_duplicates']} duplicates, "
             f"{summary[f'{name}_quarantine_parse_errors']} parse errors)"
         )
+    console.print(f"  run_id: [dim]{stage_result.run_id}[/dim]")
     console.print("  next: [cyan]datapulse gold[/cyan]")
 
 
@@ -200,11 +204,11 @@ def gold(
     ] = DEFAULT_GOLD_SQL_DIR,
 ) -> None:
     """Build Silver -> Gold metric marts."""
-    try:
-        summary = build_gold(store, db, sql)
-    except (FileNotFoundError, ValueError) as exc:
-        console.print(f"[red]Gold build failed:[/red] {exc}")
-        raise typer.Exit(code=1) from exc
+    stage_result = run_gold_stage(store, db, sql)
+    if stage_result.status != "success" or stage_result.summary is None:
+        console.print(f"[red]Gold build failed:[/red] {stage_result.error}")
+        raise typer.Exit(code=1)
+    summary = stage_result.summary
     counts = ", ".join(
         f"{name}={count}" for name, count in summary["row_counts"].items()
     )
@@ -216,6 +220,7 @@ def gold(
         f"  period: {summary['min_date']} .. {summary['max_date']} | "
         f"GMV={summary['gmv_cents'] / 100:,.2f} | paid_orders={summary['paid_orders']}"
     )
+    console.print(f"  run_id: [dim]{stage_result.run_id}[/dim]")
     console.print("  next: [cyan]datapulse quality[/cyan] / [cyan]datapulse dashboard[/cyan]")
 
 
@@ -234,15 +239,12 @@ def quality(
         int, typer.Option(help="Failed sample rows to keep per check.")
     ] = 5,
 ) -> None:
-    """Evaluate contracts on Silver; exit 1 when a blocking check fails."""
-    conn = connect(db)
-    try:
-        report = run_quality(conn, contracts, out, sample_limit=sample_limit)
-    except (FileNotFoundError, ValueError) as exc:
-        console.print(f"[red]Quality run failed:[/red] {exc}")
-        raise typer.Exit(code=1) from exc
-    finally:
-        conn.close()
+    """Evaluate contracts on Silver and Gold; exit 1 when a blocking check fails."""
+    stage_result = run_quality_stage(db, contracts, out, sample_limit=sample_limit)
+    report = stage_result.report
+    if report is None:
+        console.print(f"[red]Quality run failed:[/red] {stage_result.error}")
+        raise typer.Exit(code=1)
 
     color = "green" if report.status == "pass" else "red"
     console.print(f"[bold {color}]Quality {report.status.upper()}[/bold {color}]")
@@ -260,7 +262,65 @@ def quality(
                     f"[{check.severity}]: {detail}"
                 )
     console.print(f"  reports: [cyan]{out / 'quality_report.md'}[/cyan]")
-    if report.status != "pass":
+    console.print(f"  run_id: [dim]{stage_result.run_id}[/dim]")
+    if stage_result.status != "success":
+        raise typer.Exit(code=1)
+
+
+@app.command()
+def run(
+    raw: Annotated[
+        Path, typer.Option("--raw", help="Landing/raw data directory.")
+    ] = DEFAULT_RAW_DIR,
+    store: Annotated[
+        Path, typer.Option("--store", help="Parquet store directory.")
+    ] = DEFAULT_STORE_DIR,
+    db: Annotated[
+        Path, typer.Option("--db", help="DuckDB warehouse file.")
+    ] = DEFAULT_DB_PATH,
+    contracts: Annotated[
+        Path, typer.Option("--contracts", help="Directory containing YAML contracts.")
+    ] = DEFAULT_CONTRACTS_DIR,
+    gold_sql: Annotated[
+        Path, typer.Option("--gold-sql", help="Directory containing Gold SQL models.")
+    ] = DEFAULT_GOLD_SQL_DIR,
+    reports_dir: Annotated[
+        Path, typer.Option("--reports-dir", help="Quality report output directory.")
+    ] = DEFAULT_REPORTS_DIR,
+    sample_limit: Annotated[
+        int, typer.Option("--sample-limit", help="Failed sample rows to keep per check.")
+    ] = 5,
+) -> None:
+    """Run ingest -> transform -> gold -> quality with shared run metadata."""
+    result = run_pipeline(
+        raw_dir=raw,
+        store_dir=store,
+        db_path=db,
+        contracts_dir=contracts,
+        gold_sql_dir=gold_sql,
+        reports_dir=reports_dir,
+        sample_limit=sample_limit,
+    )
+    header_color = "green" if result.status == "success" else "red"
+    console.print(
+        f"[bold {header_color}]Pipeline {result.status.upper()}[/bold {header_color}] "
+        f"| run_id={result.run_id} | duration={result.duration_ms}ms"
+    )
+    for stage in result.stages:
+        stage_color = "green" if stage.status == "success" else "red"
+        console.print(
+            f"  {stage.stage}: [{stage_color}]{stage.status}[/{stage_color}] "
+            f"({stage.duration_ms}ms)"
+        )
+    if result.quality_status is not None:
+        q_color = "green" if result.quality_status == "pass" else "red"
+        console.print(
+            f"  quality status: [{q_color}]{result.quality_status.upper()}[/{q_color}]"
+        )
+        console.print(f"  reports: [cyan]{reports_dir / 'quality_report.md'}[/cyan]")
+    if result.status != "success":
+        if result.error:
+            console.print(f"  [red]error:[/red] {result.error}")
         raise typer.Exit(code=1)
 
 

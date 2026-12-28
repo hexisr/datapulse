@@ -3,7 +3,7 @@
 > 适用对象：大数据专业，预计 2029 年或更晚毕业，每周可投入 10–20 小时。
 > 原则：**不赶进度，不堆烂尾项目；实习前有能讲的深度，校招前有可验证的成果。**
 >
-> 当前进度（2026-12-28）：**M0、M1、M2 已完成**（生成器、Bronze/Silver、质量引擎、Gold 指标集市、Streamlit 看板与 40 个测试）；下一步 **M3：编排、增量、幂等与 CI**。
+> 当前进度（2026-12-28）：**M0–M2 已完成，M3 进行中**（已实现 `ops.pipeline_runs` 运行元数据、`datapulse run` 串联编排与 GitHub Actions CI 工作流，共 47 个测试；CI 待首次远端运行验证）；M3 增量处理、失败重试/历史回填与 Prefect/Dagster 调度待推进。
 
 ## 1. 岗位能力倒推
 
@@ -76,12 +76,16 @@
 - Streamlit 看板：KPI、趋势、漏斗、留存、质量面板。
 - 验收：本地启动看板，截图入 README。
 
-### M3 可靠性与工程化
+### M3 可靠性与工程化（进行中）
 
-- 运行元数据、批次幂等、失败重试、历史回填命令。
-- 集成 Prefect 或 Dagster（本地可运行）。
-- GitHub Actions：ruff + pytest。
-- 验收：同批次重跑指标一致；坏数据触发质量门禁；CI 绿灯。
+- [x] 运行元数据表 `ops.pipeline_runs`（在 `warehouse.duckdb` 记录 `run_id`、阶段、状态、UTC 起止时间、耗时、摘要 JSON 与错误，目录重建不清理）。
+- [x] `datapulse run` 串联命令（依次执行 `ingest → transform → gold → quality`，共享 `run_id`，异常或质量门禁失败立即阻断并记录）。
+- [x] 重复运行幂等与数值稳定验证（无主键冲突，重复执行结果一致）。
+- [x] GitHub Actions CI 工作流（`push` / `pull_request` 运行 `ruff check .` 与 `pytest`；本地 YAML 与测试已验证，远端待推送后触发）。
+- [ ] 增量处理与水位线机制。
+- [ ] 失败重试与历史回填命令。
+- [ ] 集成 Prefect 或 Dagster（本地可运行）。
+- 验收：同批次重跑指标一致；坏数据触发质量门禁；CI 绿灯（已通过本地编排、元数据、门禁测试与 pytest/ruff；CI 工作流已就绪，远端绿灯待首次 push 验证；增量/回填与 Prefect/Dagster 待补）。
 
 ### M4 规模化与流式
 

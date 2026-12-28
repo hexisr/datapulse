@@ -2,7 +2,7 @@
 
 > 端到端电商数据管道与指标平台 —— 面向数据工程 / 数据开发岗位的开源作品集项目
 
-> 状态：**M0–M2 完成**。本地已可运行 `generate → ingest → transform → gold → quality → dashboard`：合成数据生成、Bronze/Silver/Gold 分层、数据质量契约与隔离区、指标集市与 Streamlit 看板均已可用；下一步是 M3 编排/增量/CI。
+> 状态：**M0–M2 完成，M3 进行中**。本地已可运行 `generate → datapulse run（ingest → transform → gold → quality）→ dashboard`：合成数据生成、Bronze/Silver/Gold 分层、数据质量契约与隔离区、指标集市、`ops.pipeline_runs` 运行元数据、Streamlit 看板与 GitHub Actions CI 工作流均已落地（CI 待首次远端运行验证）；增量处理、回填与 Prefect/Dagster 调度将在 M3 后续补齐。
 
 ![DataPulse 数据驾驶舱](docs/images/dashboard.png)
 
@@ -33,7 +33,7 @@
 | 数据质量 | 基于 YAML 契约的规则引擎：非空、唯一、枚举、范围、引用完整性、条件必填、自定义 SQL 表达式、最小行数；支持隔离与阻断门禁 |
 | 指标集市 | `gold.daily_metrics`、`gold.funnel_daily`、`gold.retention_cohort`、`gold.hourly_metrics`，口径见 [docs/METRICS.md](docs/METRICS.md) |
 | 看板 | Streamlit 数据驾驶舱：核心 KPI、GMV 趋势、会话漏斗、队列留存热力图、分时流量与成交、明细导出、质量门禁面板 |
-| 工程化 | CLI、pytest 单元/集成测试（含 Streamlit AppTest）、ruff；结构化日志、运行元数据、CI 在 M3 补齐 |
+| 工程化 | CLI（含 `datapulse run` 串联编排）、`ops.pipeline_runs` 运行元数据、pytest 单元/集成测试（含 Streamlit AppTest）、ruff、GitHub Actions CI |
 
 **MVP 明确不做**：不接真实用户数据，不宣称生产级高可用，不追求“大而全”的组件堆砌；流式与 Spark/Flink 放到后续里程碑。
 
@@ -47,7 +47,7 @@
 | 校验 | 自研轻量数据契约引擎 | 同时驱动 Silver 隔离与质量门禁；后续可抽离为独立开源工具 |
 | 看板 | Streamlit + Altair | 快速做出可演示的内部指标看板 |
 | 测试 | pytest + ruff | 生成器、质量规则、指标对账、看板渲染均有测试 |
-| 持续集成 | GitHub Actions | 每次提交跑 lint + tests（M3） |
+| 持续集成 | GitHub Actions | 已配置 `push` / `pull_request` 运行 `ruff check .` 与 `pytest`（待首次远端验证） |
 
 ## 快速开始
 
@@ -61,6 +61,10 @@
 datapulse generate --out data/raw --days 7 --sessions-per-day 2000 `
   --users 2000 --products 300 --seed 42 --end-date 2026-12-28
 
+# 一键串联运行 ingest → transform → gold → quality（共享 run_id，记录到 ops.pipeline_runs）
+datapulse run
+
+# 也可按阶段单独执行（同样会向 ops.pipeline_runs 写入单阶段运行记录）
 # Landing → Bronze（容错 JSON 解析，坏行进 parse_errors 不中断批次）
 datapulse ingest
 
@@ -81,7 +85,7 @@ datapulse dashboard
 .\.venv\Scripts\ruff.exe check .
 ```
 
-各命令的默认参数即 `data/raw`、`data/warehouse`、`data/warehouse.duckdb`、`contracts`、`sql/gold`、`data/reports/quality`。直接运行 `datapulse ingest`、`datapulse transform`、`datapulse gold`、`datapulse quality`、`datapulse dashboard` 即可完成全流程。
+各命令的默认参数即 `data/raw`、`data/warehouse`、`data/warehouse.duckdb`、`contracts`、`sql/gold`、`data/reports/quality`。直接运行 `datapulse run`（或依次运行 `datapulse ingest`、`datapulse transform`、`datapulse gold`、`datapulse quality`）后再执行 `datapulse dashboard` 即可完成全流程。`datapulse run` 支持 `--raw`、`--store`、`--db`、`--contracts`、`--gold-sql`、`--reports-dir`、`--sample-limit` 覆盖默认路径。
 
 看板默认聚焦“首个有订单的日期 → 最后日期”（本次为 2026-12-22 ~ 12-28）；侧栏日期选择器可扩展到 12-19 ~ 12-21（迟到会话归属日）。
 
@@ -102,6 +106,8 @@ Gold 产出：`daily_metrics` 10 行、`funnel_daily` 50 行、`retention_cohort
 
 ```text
 datapulse/
+├── .github/workflows/
+│   └── ci.yml            # GitHub Actions：ruff check + pytest
 ├── src/datapulse/        # Python 包
 │   ├── cli.py            # datapulse 命令入口
 │   ├── config.py         # 路径与运行配置
@@ -110,11 +116,12 @@ datapulse/
 │   ├── ingest.py         # 原始层 → Bronze
 │   ├── transform.py      # Bronze → Silver + 隔离区
 │   ├── gold.py           # Silver → Gold 指标集市
+│   ├── runs.py           # 串联编排与 ops.pipeline_runs 运行元数据
 │   ├── quality/          # 契约模型、SQL 编译、执行引擎、报告
 │   └── dashboard/app.py  # Streamlit 数据驾驶舱
 ├── sql/gold/             # 4 个 Gold SQL 模型
 ├── contracts/            # 数据质量契约（YAML）与规则说明
-├── tests/                # 单元、端到端、指标对账、看板测试
+├── tests/                # 单元、端到端、编排元数据、指标对账、看板测试
 ├── docs/                 # 章程、路线图、架构、数据字典、指标口径、看板截图
 ├── .streamlit/config.toml
 ├── data/                 # 本地数据（不入库，仅保留 .gitkeep）
@@ -134,7 +141,11 @@ datapulse/
   - [x] 4 张 Gold 指标表与 48 个 Gold 质量检查
   - [x] 指标口径文档与与 Silver 对账测试
   - [x] Streamlit 看板、看板测试与截图
-- [ ] M3：编排、增量、幂等与 CI（next）
+- [ ] M3：编排、增量、幂等与 CI（进行中）
+  - [x] `ops.pipeline_runs` 运行元数据与 `datapulse run` 串联执行
+  - [x] GitHub Actions CI 工作流（`ruff check .` + `pytest`；待推送后远端验证）
+  - [ ] 增量处理、失败重试与历史回填
+  - [ ] Prefect 或 Dagster 本地编排集成
 - [ ] M4：Spark / 流式扩展与性能基准
 - [ ] M5：演示视频、架构图与面试材料
 

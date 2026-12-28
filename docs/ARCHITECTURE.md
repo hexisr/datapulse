@@ -52,8 +52,9 @@ flowchart LR
 | Gold | `data/warehouse/gold/` | 按统一口径聚合的 4 张指标表（SQL 模型见 `sql/gold/`） | 不直接读取 Landing；不重复实现业务规则 |
 | 看板 | Streamlit 运行时（`src/datapulse/dashboard/app.py`） | 只读 Gold 指标表 + 质量报告 | 不直接读取 Silver/Landing |
 | 报告 | `data/reports/quality/` | 机器可读 JSON 与人工可读 Markdown | 不是数据源 |
+| 运行元数据 | `data/warehouse.duckdb`（`ops.pipeline_runs`） | 每次 `datapulse run` 或单阶段命令的 `run_id`、状态、UTC 起止时间、耗时、摘要 JSON 与错误 | 不参与业务聚合；不放进 Parquet 目录 |
 
-所有 Parquet 文件由 DuckDB 视图暴露：`bronze.*`、`silver.*`、`silver.quarantine_*`、`gold.*`。每个命令都会重建自己的输出目录并通过 `CREATE OR REPLACE VIEW` 刷新视图，因此本地重复执行结果是确定的。
+所有 Parquet 文件由 DuckDB 视图暴露：`bronze.*`、`silver.*`、`silver.quarantine_*`、`gold.*`。`ingest`、`transform`、`gold` 各自重建 `data/warehouse/{bronze,silver,gold}/` 下的 Parquet 目录并通过 `CREATE OR REPLACE VIEW` 刷新视图，而不会删除 `warehouse.duckdb` 或 `ops` schema，因此 `ops.pipeline_runs` 历史记录跨重跑保留且本地重复执行业务结果确定。
 
 ## 3. 关键设计决策
 
@@ -119,20 +120,30 @@ Quarantine = 业务校验失败 + 重复移除 + 解析失败
 - 侧栏可按业务日期筛选，默认从首个有订单的日期开始（迟到会话归属的更早日期可手动扩展选择）。图表用 Altair，包含 GMV 趋势、会话漏斗、队列留存热力图、分时流量与成交。
 - 看板用 `streamlit.testing.v1.AppTest` 做自动化渲染/筛选测试；截图由本机 Playwright 驱动 Edge 无头模式生成，不依赖手工截图。
 
+### 3.9 运行元数据与串联编排（`ops.pipeline_runs` 与 `datapulse run`）
+
+- **元数据落库而不是放进 Parquet 目录**：`ingest`、`transform`、`gold` 每次都会重建各自的 `data/warehouse/{bronze,silver,gold}/` 目录；因此运行元数据表 `ops.pipeline_runs` 直接保存在 `warehouse.duckdb` 的 `ops` schema 中，并在写入时通过 `CREATE SCHEMA IF NOT EXISTS` / `CREATE TABLE IF NOT EXISTS` 自动建表，确保目录重建不会清掉历史运行记录。
+- **表结构与约束**：列为 `run_id VARCHAR`、`stage VARCHAR`、`status VARCHAR`（`success` / `failed`）、`started_at TIMESTAMPTZ`、`finished_at TIMESTAMPTZ`、`duration_ms BIGINT`、`summary_json VARCHAR`、`error VARCHAR`，主键为 `(run_id, stage)`。时间在记录和查询时均以 UTC 为基准，`run_id` 采用 UTC 时间戳 + 随机 UUID 前缀，保证同一秒内连续重跑也不会产生主键冲突。
+- **可测试编排层（`src/datapulse/runs.py`）**：
+  - `run_pipeline` 依次调用 `ingest → transform → gold → quality`，四个阶段共用同一个 `run_id`，并返回结构化的 `PipelineRunResult`（包含每个已执行阶段的 `StageRunResult`）。
+  - 任一阶段抛出异常，或 `quality` 返回非 `pass` 门禁状态时，立即将当前阶段以 `status='failed'` 写入 `ops.pipeline_runs`（`quality` 门禁失败仍保留报告摘要 `summary_json` 并在 `error` 中记录失败明细），随后停止后续阶段执行并让 `datapulse run` 以退出码 `1` 退出。
+  - 单阶段 CLI 命令 `ingest`、`transform`、`gold`、`quality` 各自生成新的 `run_id` 并写入一条 `stage` 等于命令名的记录，同时保持原有输出与退出码兼容；`generate`、`version`、`dashboard` 不写运行元数据。
+
 ## 4. 当前测试覆盖
 
 - 生成器：分区与 manifest、全部脏数据类型注入、零注入纯净模式、固定 seed 可复现、非法参数拒绝。
 - 质量引擎：7 类行级/数据集级规则的正反例、`min_rows`、`warn` 语义、缺失关系、合约加载校验、报告输出。
 - 端到端：`generate → ingest → transform → gold → quality` 的精确对账、迟到标记、只保留合法行、重复重建结果一致、CLI 全流程、篡改 Silver 后门禁失败。
+- 编排与运行元数据：`datapulse run` 成功路径与四阶段共享 `run_id`、阶段异常即时阻断、质量门禁阻断与 `warn` 放行、单阶段 CLI 与非管道命令行为区分、重复运行无主键冲突且数值稳定（`tests/test_pipeline_run.py`）。
 - Gold：每日/漏斗/留存/小时指标与独立 SQL 重算逐项对账；形成 107 项质量检查（4 张 Silver + 4 张 Gold）。
-- 看板：AppTest 渲染核心指标、日期筛选、缺失数据库错误提示；当前共 40 个测试。
+- 看板：AppTest 渲染核心指标、日期筛选、缺失数据库错误提示；当前共 47 个测试。
 
 ## 5. 已知边界（会被面试官追问，提前准备）
 
-1. MVP 采用**全量重建**而非增量；M3 会引入批次/水位线/回填与运行元数据。
-2. 质量引擎是行级规则 + `min_rows`；Gold 指标对账目前通过测试独立重算验证，尚未做成通用质量规则。新鲜度、行数异常与通用跨表对账在 M3 扩展。
+1. MVP 当前仍采用**全量重建**而非增量；M3a 已补充 `ops.pipeline_runs` 运行元数据与 `datapulse run` 串联编排，增量水位线与历史回填仍在 M3 后续范围。
+2. 质量引擎是行级规则 + `min_rows`；Gold 指标对账目前通过测试独立重算验证，尚未做成通用质量规则。新鲜度、行数异常与通用跨表对账在 M3 后续扩展。
 3. 隔离区保留业务列与原因，只有解析失败的行保留 `raw_line`；不是完整的原始字节重放系统。
 4. 仍是单机 DuckDB；千万级/流式扩展在 M4 用 Spark/Flink 对比并记录基准。
-5. 没有调度、告警通知与部署；当前通过 CLI 顺序执行，M3 引入 Prefect/Dagster 与 CI。
+5. M3a 已补充 `datapulse run` CLI 串联执行与 GitHub Actions CI 工作流（`ruff check .` + `pytest`）；CI 的 YAML、pytest 与 ruff 已在本地验证，远端尚未首次运行。Prefect/Dagster 调度、告警通知与容器部署仍在后续范围。
 6. 漏斗按 `event_date + session_id` 定义；如果真实业务会话跨越午夜，需要先定义会话归属日（如按会话开始日或最晚事件日）并在 Silver 中派生 `session_date`，当前合成数据保证会话不跨天并有测试断言。
 7. Gold 留存为购买队列留存；没有活跃留存或登录留存，也未处理多商品订单、退款与币种。
