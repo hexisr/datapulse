@@ -117,3 +117,66 @@ data/raw/
 ## 6. Manifest（data/raw/_manifest.json）
 
 记录本次生成的参数、日期范围、维度数量、每类问题数据的精确条数和每个分区的原始行数。它是测试断言与“注入 → 拦截”对账的依据，不进入业务数仓。
+
+## 7. Bronze 层
+
+位于 `data/warehouse/bronze/`，全部为 Parquet（ZSTD），由 `datapulse ingest` 全量重建。
+
+| 文件 | 内容 |
+| --- | --- |
+| `users/users.parquet` | 用户维度原始字符串 + `source_file`、`line_no`、`ingested_at` |
+| `products/products.parquet` | 商品维度原始字符串 + 同上元数据 |
+| `events/dt=YYYY-MM-DD/part-00000.parquet` | 可解析为 JSON 对象的事件行，业务字段保持原始字符串，另含 `landing_date`、`source_file`、`line_no`、`ingested_at` |
+| `orders/dt=YYYY-MM-DD/part-00000.parquet` | 订单原始字符串，空 CSV 字段转为 NULL，另含同样的元数据 |
+| `parse_errors.parquet` | 无法解析的行：`source`、`source_file`、`landing_date`、`line_no`、`raw_line`、`error`、`ingested_at` |
+
+设计要点：
+
+- 事件 JSONL 逐行容错解析；非法 JSON 或非 JSON 对象写入 `parse_errors`，不会让整批任务失败。
+- Bronze 不做业务判断、不丢数据，保留原值（仅统一为字符串）。
+- `ingested_at` 是本次 ingestion 的运行时间（UTC，带时区）。
+
+## 8. Silver 层
+
+位于 `data/warehouse/silver/`，由 `datapulse transform` 全量重建，是后续 Gold 与看板的唯一可信输入。
+
+### silver.users
+
+`user_id`, `signup_date` (DATE), `city`, `age_group`, `acquisition_channel`
+
+### silver.products
+
+`product_id`, `product_name`, `category`, `list_price_cents` (BIGINT), `cost_cents` (BIGINT), `is_active` (BOOLEAN)
+
+### silver.events
+
+`event_id`, `event_type`, `event_time` (TIMESTAMPTZ), `user_id`, `session_id`, `device`, `channel`, `page`, `product_id`, `order_id`, `landing_date` (DATE), `event_date` (DATE，Asia/Shanghai 自然日), `is_late` (BOOLEAN), `source_file`, `line_no`, `ingested_at`
+
+- 只保留通过契约校验、且按 `event_id` 去重后的合法事件。
+- 迟到事件不丢弃：`event_date < landing_date` 时 `is_late = true`；业务指标应按 `event_date` 归属。
+- 合法事件中 `event_date` 不会大于 `landing_date`。
+
+### silver.orders
+
+`order_id`, `user_id`, `session_id`, `product_id`, `quantity` (INTEGER), `unit_price_cents` (BIGINT), `discount_cents` (BIGINT), `order_amount_cents` (BIGINT), `status`, `created_at` (TIMESTAMPTZ), `paid_at` (TIMESTAMPTZ, nullable), `payment_method` (nullable), `landing_date` (DATE), `order_date` (DATE，下单自然日), `paid_date` (DATE，支付自然日，nullable), `source_file`, `line_no`, `ingested_at`
+
+- 只保留通过契约校验、且按 `order_id` 去重后的合法订单。
+- `order_date` 与 `paid_date` 均按 `Asia/Shanghai` 从时间戳取自然日；收入类指标建议按 `paid_date` 归属。
+
+### 隔离区
+
+路径：`silver/quarantine/events.parquet`、`silver/quarantine/orders.parquet`；DuckDB 视图为 `silver.quarantine_events`、`silver.quarantine_orders`。
+
+- 列 = 对应 Silver 业务列（去掉 `ingested_at`）+ `reasons` + `raw_line`。
+- `reasons`：逗号分隔的失败检查名；重复记录单独标记为 `duplicate_event_id` / `duplicate_order_id`；无法解析的事件标记为 `malformed_json`（解析坏行通过 `raw_line` 保留原文）。
+- 去重规则：按主键分区，按 `(landing_date, source_file, line_no)` 升序保留第一条，因此更早落地的记录胜出。
+- 非法行与重复行都会进入隔离区并计入 manifest 对账，而不是静默丢弃。
+
+## 9. 质量报告
+
+`datapulse quality` 在 Silver 上按 `contracts/*.yaml` 复核，输出：
+
+- `data/reports/quality/quality_report.json`：适合机器读取，含每个检查的失败行数、错误与样例。
+- `data/reports/quality/quality_report.md`：适合人工查看与放进面试材料。
+
+合约字段与规则语义见 [../contracts/README.md](../contracts/README.md)。

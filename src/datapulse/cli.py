@@ -10,7 +10,18 @@ import typer
 from rich.console import Console
 
 from datapulse import __version__
+from datapulse.config import (
+    DEFAULT_CONTRACTS_DIR,
+    DEFAULT_DB_PATH,
+    DEFAULT_RAW_DIR,
+    DEFAULT_REPORTS_DIR,
+    DEFAULT_STORE_DIR,
+)
+from datapulse.db import connect
 from datapulse.generate import GeneratorConfig, generate_dataset
+from datapulse.ingest import ingest_landing
+from datapulse.quality import run_quality
+from datapulse.transform import transform_warehouse
 
 app = typer.Typer(
     name="datapulse",
@@ -95,6 +106,122 @@ def generate(
         f"{orders['duplicate_rows']} duplicate rows, {orders['total_bad_rows']} bad rows"
     )
     console.print(f"  manifest: [cyan]{out / '_manifest.json'}[/cyan]")
+
+
+@app.command()
+def ingest(
+    raw: Annotated[
+        Path, typer.Option("--raw", help="Landing/raw data directory.")
+    ] = DEFAULT_RAW_DIR,
+    store: Annotated[
+        Path, typer.Option("--store", help="Parquet store directory.")
+    ] = DEFAULT_STORE_DIR,
+    db: Annotated[
+        Path, typer.Option("--db", help="DuckDB warehouse file.")
+    ] = DEFAULT_DB_PATH,
+) -> None:
+    """Ingest Landing JSONL/CSV into Bronze Parquet."""
+    try:
+        summary = ingest_landing(raw, store, db)
+    except (FileNotFoundError, ValueError) as exc:
+        console.print(f"[red]Ingest failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+    console.print(
+        f"[bold green]Bronze ready[/bold green] at [cyan]{store / 'bronze'}[/cyan]"
+    )
+    console.print(
+        f"  dimensions: {summary['users']} users, {summary['products']} products"
+    )
+    console.print(
+        f"  raw rows: {summary['event_raw_rows']} event JSON rows, "
+        f"{summary['order_raw_rows']} order rows"
+    )
+    console.print(
+        f"  parse errors: {summary['parse_errors']} "
+        f"({summary['parse_error_sources']})"
+    )
+    console.print("  next: [cyan]datapulse transform[/cyan]")
+
+
+@app.command()
+def transform(
+    store: Annotated[
+        Path, typer.Option("--store", help="Parquet store directory.")
+    ] = DEFAULT_STORE_DIR,
+    db: Annotated[
+        Path, typer.Option("--db", help="DuckDB warehouse file.")
+    ] = DEFAULT_DB_PATH,
+    contracts: Annotated[
+        Path, typer.Option("--contracts", help="Directory containing YAML contracts.")
+    ] = DEFAULT_CONTRACTS_DIR,
+) -> None:
+    """Build typed Silver tables and quarantine invalid/duplicate rows."""
+    try:
+        summary = transform_warehouse(store, db, contracts)
+    except (FileNotFoundError, ValueError) as exc:
+        console.print(f"[red]Transform failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+    console.print(
+        f"[bold green]Silver ready[/bold green] at [cyan]{store / 'silver'}[/cyan]"
+    )
+    console.print(
+        f"  silver: {summary['events']} events ({summary['events_late']} late), "
+        f"{summary['orders']} orders, {summary['users']} users, "
+        f"{summary['products']} products"
+    )
+    for name in ("events", "orders"):
+        console.print(
+            f"  quarantine {name}: {summary[f'quarantine_{name}']} rows "
+            f"({summary[f'{name}_quarantine_invalid']} invalid, "
+            f"{summary[f'{name}_quarantine_duplicates']} duplicates, "
+            f"{summary[f'{name}_quarantine_parse_errors']} parse errors)"
+        )
+    console.print("  next: [cyan]datapulse quality[/cyan]")
+
+
+@app.command()
+def quality(
+    db: Annotated[
+        Path, typer.Option("--db", help="DuckDB warehouse file.")
+    ] = DEFAULT_DB_PATH,
+    contracts: Annotated[
+        Path, typer.Option("--contracts", help="Directory containing YAML contracts.")
+    ] = DEFAULT_CONTRACTS_DIR,
+    out: Annotated[
+        Path, typer.Option("--out", help="Report output directory.")
+    ] = DEFAULT_REPORTS_DIR,
+    sample_limit: Annotated[
+        int, typer.Option(help="Failed sample rows to keep per check.")
+    ] = 5,
+) -> None:
+    """Evaluate contracts on Silver; exit 1 when a blocking check fails."""
+    conn = connect(db)
+    try:
+        report = run_quality(conn, contracts, out, sample_limit=sample_limit)
+    except (FileNotFoundError, ValueError) as exc:
+        console.print(f"[red]Quality run failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+    finally:
+        conn.close()
+
+    color = "green" if report.status == "pass" else "red"
+    console.print(f"[bold {color}]Quality {report.status.upper()}[/bold {color}]")
+    for dataset in report.datasets:
+        failed = sum(1 for check in dataset.checks if check.status == "fail")
+        console.print(
+            f"  {dataset.dataset}: {dataset.status.upper()} "
+            f"({dataset.total_rows} rows, {len(dataset.checks)} checks, {failed} failed)"
+        )
+        for check in dataset.checks:
+            if check.status == "fail":
+                detail = check.error or f"{check.failed_rows} failed rows"
+                console.print(
+                    f"    [red]FAIL[/red] {check.name} "
+                    f"[{check.severity}]: {detail}"
+                )
+    console.print(f"  reports: [cyan]{out / 'quality_report.md'}[/cyan]")
+    if report.status != "pass":
+        raise typer.Exit(code=1)
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 
 > 端到端电商数据管道与指标平台 —— 面向数据工程 / 数据开发岗位的开源作品集项目
 
-> 状态：**M0 完成，M1 进行中**。合成数据生成器已可用，Bronze/Silver 转换与数据质量校验正在实现；README 会随里程碑持续更新。
+> 状态：**M0、M1 完成**。本地已可运行 `generate → ingest → transform → quality`：合成数据生成、Bronze/Silver 分层、数据质量契约与隔离区均已可用；下一步是 M2 指标集市与看板。
 
 ## 这个项目解决什么问题
 
@@ -26,10 +26,10 @@
 | --- | --- |
 | 数据生成 | 固定随机种子的电商行为/订单/支付模拟器，主动注入重复、迟到、乱序与脏数据 |
 | 存储 | Parquet 分区 + DuckDB 本地分析，按 Bronze / Silver / Gold 分层 |
-| 数据质量 | 基于 YAML 契约的规则引擎：非空、唯一、枚举、范围、引用完整性、新鲜度、行数异常、对账 |
+| 数据质量 | 基于 YAML 契约的规则引擎：非空、唯一、枚举、范围、引用完整性、条件必填、自定义 SQL 表达式、最小行数；支持隔离与门禁 |
 | 指标集市 | GMV、支付订单数、付费用户数、客单价、转化漏斗、留存、小时级实时趋势 |
 | 看板 | 本期用 Streamlit 做内部指标看板，展示核心指标与数据质量状态 |
-| 工程化 | CLI、结构化日志、运行元数据、pytest 单元/集成测试、ruff、CI |
+| 工程化 | CLI、pytest 单元/集成测试、ruff；结构化日志、运行元数据、CI 在 M3 补齐 |
 
 **MVP 明确不做**：不接真实用户数据，不宣称生产级高可用，不追求“大而全”的组件堆砌；流式与 Spark/Flink 放到后续里程碑。
 
@@ -45,7 +45,7 @@
 | 测试 | pytest + ruff | 每个转换与质量规则都要有测试 |
 | 持续集成 | GitHub Actions | 每次提交跑 lint + tests |
 
-## 快速开始（当前可用功能）
+## 快速开始
 
 > 开发机已预先创建 `.venv`。从全新环境开始时先执行 `python -m venv .venv`，
 > 再安装依赖：`pip install -e ".[dev]"`。国内网络可使用镜像：
@@ -63,44 +63,63 @@ datapulse version
 datapulse generate --out data/raw --days 7 --sessions-per-day 2000 `
   --users 2000 --products 300 --seed 42 --end-date 2026-12-28
 
+# Landing → Bronze（容错 JSON 解析，坏行进 parse_errors 不中断批次）
+datapulse ingest --raw data/raw --store data/warehouse --db data/warehouse.duckdb
+
+# Bronze → Silver（契约校验、去重、迟到标记、坏行/重复行隔离）
+datapulse transform --store data/warehouse --db data/warehouse.duckdb --contracts contracts
+
+# 在最终 Silver 表上复核质量；存在阻断级失败时退出码为 1
+datapulse quality --db data/warehouse.duckdb --contracts contracts --out data/reports/quality
+
 # 运行测试与 lint
 .\.venv\Scripts\python.exe -m pytest
 .\.venv\Scripts\ruff.exe check .
 ```
 
-生成后在 `data/raw/` 下得到用户、商品、事件、订单四类原始数据以及 `_manifest.json`。字段定义、脏数据类型和预期处理见 [docs/DATA_DICTIONARY.md](docs/DATA_DICTIONARY.md)。
+`ingest`、`transform`、`quality` 的默认参数就是上面示例中的路径，所以也可以直接运行 `datapulse ingest`、`datapulse transform`、`datapulse quality`。
 
-生成器当前会主动注入重复、迟到、乱序、缺字段、非法 JSON、未知用户、未来时间、金额不一致等问题；下游的 Bronze/Silver 与质量引擎会逐项处理，并用测试证明“坏数据被拦截、好数据不丢”。
+### 一次 7 天参考运行（2026-12-28，seed=42）
 
-## 目标仓库结构（规划）
+| 表 | Landing 原始 | Bronze | Silver（合法） | 隔离区 | 其中 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| events | 39,419 行 | 39,410 条 JSON + 9 条 parse error | 38,942 条（384 条迟到，保留并标记） | 477 条 | 391 重复 + 9 非法 JSON + 77 业务校验失败 |
+| orders | 786 行 | 786 行 | 773 条 | 13 条 | 7 重复 + 6 业务校验失败 |
+
+最终 4 张 Silver 表、59 个质量检查项全部 PASS，报告在 `data/reports/quality/`（本地生成，不入库）。可把上述数字与 `data/raw/_manifest.json` 中注入数量对账，测试也做了同样的断言。
+
+字段定义、脏数据类型和预期处理见 [docs/DATA_DICTIONARY.md](docs/DATA_DICTIONARY.md)；分层设计、去重与隔离语义见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+
+## 当前仓库结构
 
 ```text
 datapulse/
 ├── src/datapulse/        # Python 包
 │   ├── cli.py            # datapulse 命令入口
 │   ├── config.py         # 路径与运行配置
+│   ├── db.py             # DuckDB 连接、Parquet 视图
 │   ├── generate.py       # 合成数据生成
 │   ├── ingest.py         # 原始层 → Bronze
-│   ├── transform.py      # 分层 SQL 执行
-│   ├── quality/          # 数据契约与规则引擎
-│   └── dashboard/        # Streamlit 看板
-├── sql/                  # Silver / Gold 模型 SQL
-├── contracts/            # 数据质量契约（YAML）
+│   ├── transform.py      # Bronze → Silver + 隔离区
+│   └── quality/          # 契约模型、SQL 编译、执行引擎、报告
+│       # dashboard/ 与 Gold SQL 在 M2 加入
+├── contracts/            # 数据质量契约（YAML）与规则说明
 ├── tests/                # 单元与端到端测试
-├── docs/                 # 章程、路线图、架构、ADR、运行手册
+├── docs/                 # 章程、路线图、架构、数据字典
 ├── data/                 # 本地数据（不入库，仅保留 .gitkeep）
-└── pyproject.toml
+├── pyproject.toml
+└── LICENSE
 ```
 
 ## 当前进度
 
 - [x] 项目定位、MVP 范围与路线图
 - [x] M0：仓库骨架、Python 环境、Git 初始化
-- [ ] M1：数据生成 + Bronze/Silver + 质量校验
+- [x] M1：数据生成 + Bronze/Silver + 质量校验
   - [x] 合成数据生成器（事件 / 订单 / 维度表 + 问题数据 + manifest）
-  - [ ] Bronze / Silver 转换
-  - [ ] YAML 数据质量契约引擎
-- [ ] M2：Gold 指标 + 看板
+  - [x] Bronze / Silver 转换（容错解析、去重、迟到标记、隔离区）
+  - [x] YAML 数据质量契约引擎与 JSON/Markdown 报告
+- [ ] M2：Gold 指标 + 看板（next）
 - [ ] M3：编排、增量、幂等与 CI
 - [ ] M4：Spark / 流式扩展与性能基准
 - [ ] M5：演示视频、架构图与面试材料
@@ -109,4 +128,4 @@ datapulse/
 
 ## 许可证
 
-计划采用 MIT License，正式发布前补充 LICENSE 文件。
+采用 MIT License，详见 [LICENSE](LICENSE)。

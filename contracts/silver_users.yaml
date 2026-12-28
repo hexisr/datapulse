@@ -1,0 +1,29 @@
+version: 1
+dataset: silver.users
+description: >-
+  Silver user dimension. One row per user_id, with conformed birth date,
+  city, age band and acquisition channel.
+checks:
+  - name: user_id_not_null
+    type: not_null
+    column: user_id
+  - name: user_id_unique
+    type: unique
+    columns: [user_id]
+  - name: signup_date_not_null
+    type: not_null
+    column: signup_date
+  - name: city_not_null
+    type: not_null
+    column: city
+  - name: age_group_valid
+    type: accepted_values
+    column: age_group
+    values: ["18-24", "25-34", "35-44", "45-54", "55+"]
+  - name: acquisition_channel_valid
+    type: accepted_values
+    column: acquisition_channel
+    values: [organic, paid_ads, social, referral, email]
+  - name: users_min_rows
+    type: min_rows
+    min: 1

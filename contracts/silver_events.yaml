@@ -1,0 +1,90 @@
+version: 1
+dataset: silver.events
+description: >-
+  Silver clickstream events. Funnel events must satisfy per-event-type
+  required fields, references must resolve, and event time cannot be later
+  than the landing day in Asia/Shanghai.
+checks:
+  - name: event_id_not_null
+    type: not_null
+    column: event_id
+  - name: event_id_unique
+    type: unique
+    columns: [event_id]
+  - name: event_type_not_null
+    type: not_null
+    column: event_type
+  - name: event_time_not_null
+    type: not_null
+    column: event_time
+  - name: user_id_not_null
+    type: not_null
+    column: user_id
+  - name: session_id_not_null
+    type: not_null
+    column: session_id
+  - name: device_not_null
+    type: not_null
+    column: device
+  - name: channel_not_null
+    type: not_null
+    column: channel
+  - name: page_not_null
+    type: not_null
+    column: page
+  - name: event_type_valid
+    type: accepted_values
+    column: event_type
+    values: [page_view, product_view, add_to_cart, checkout_started, order_paid]
+  - name: device_valid
+    type: accepted_values
+    column: device
+    values: [web, ios, android]
+  - name: channel_valid
+    type: accepted_values
+    column: channel
+    values: [organic, paid_ads, social, referral, email]
+  - name: page_valid
+    type: accepted_values
+    column: page
+    values:
+      - home
+      - category
+      - search
+      - campaign
+      - product_detail
+      - cart
+      - checkout
+      - checkout_success
+  - name: product_id_required_for_product_events
+    type: required_when
+    column: product_id
+    condition: >-
+      src."event_type" IN
+      ('product_view', 'add_to_cart', 'checkout_started', 'order_paid')
+  - name: order_id_required_for_order_paid
+    type: required_when
+    column: order_id
+    condition: >-
+      src."event_type" = 'order_paid'
+  - name: user_references_users
+    type: referential_integrity
+    column: user_id
+    references: silver.users.user_id
+  - name: product_references_products
+    type: referential_integrity
+    column: product_id
+    references: silver.products.product_id
+  - name: order_references_orders
+    type: referential_integrity
+    column: order_id
+    references: silver.orders.order_id
+  - name: event_time_not_after_landing
+    type: custom
+    condition: >-
+      src."event_time" IS NOT NULL AND src."landing_date" IS NOT NULL
+      AND CAST(src."event_time" AT TIME ZONE 'Asia/Shanghai' AS DATE)
+      > src."landing_date"
+  - name: events_min_rows
+    type: min_rows
+    min: 1

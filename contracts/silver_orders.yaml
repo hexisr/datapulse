@@ -1,0 +1,99 @@
+version: 1
+dataset: silver.orders
+description: >-
+  Silver order facts. Each order should have exactly one product (MVP), a
+  valid payment state and a monetary amount that reconciles with quantity,
+  unit price and discount.
+checks:
+  - name: order_id_not_null
+    type: not_null
+    column: order_id
+  - name: order_id_unique
+    type: unique
+    columns: [order_id]
+  - name: user_id_not_null
+    type: not_null
+    column: user_id
+  - name: session_id_not_null
+    type: not_null
+    column: session_id
+  - name: product_id_not_null
+    type: not_null
+    column: product_id
+  - name: quantity_not_null
+    type: not_null
+    column: quantity
+  - name: unit_price_not_null
+    type: not_null
+    column: unit_price_cents
+  - name: discount_not_null
+    type: not_null
+    column: discount_cents
+  - name: order_amount_not_null
+    type: not_null
+    column: order_amount_cents
+  - name: status_not_null
+    type: not_null
+    column: status
+  - name: created_at_not_null
+    type: not_null
+    column: created_at
+  - name: status_valid
+    type: accepted_values
+    column: status
+    values: [paid, cancelled]
+  - name: payment_method_valid
+    type: accepted_values
+    column: payment_method
+    values: [alipay, wechat_pay, card]
+  - name: quantity_in_range
+    type: range
+    column: quantity
+    min: 1
+    max: 3
+  - name: unit_price_positive
+    type: range
+    column: unit_price_cents
+    min: 1
+    max: 100000000
+  - name: discount_non_negative
+    type: range
+    column: discount_cents
+    min: 0
+    max: 100000000
+  - name: order_amount_positive
+    type: range
+    column: order_amount_cents
+    min: 1
+    max: 1000000000
+  - name: user_references_users
+    type: referential_integrity
+    column: user_id
+    references: silver.users.user_id
+  - name: product_references_products
+    type: referential_integrity
+    column: product_id
+    references: silver.products.product_id
+  - name: paid_at_required_when_paid
+    type: required_when
+    column: paid_at
+    condition: >-
+      src."status" = 'paid'
+  - name: payment_method_required_when_paid
+    type: required_when
+    column: payment_method
+    condition: >-
+      src."status" = 'paid'
+  - name: amount_reconciles
+    type: custom
+    condition: >-
+      src."order_amount_cents" IS DISTINCT FROM
+      (src."quantity" * src."unit_price_cents" - src."discount_cents")
+  - name: paid_at_not_before_created
+    type: custom
+    condition: >-
+      src."paid_at" IS NOT NULL AND src."created_at" IS NOT NULL
+      AND src."paid_at" < src."created_at"
+  - name: orders_min_rows
+    type: min_rows
+    min: 1

@@ -1,0 +1,36 @@
+version: 1
+dataset: silver.products
+description: >-
+  Silver product dimension. Prices and costs are integer cents; is_active is
+  a boolean after cleaning.
+checks:
+  - name: product_id_not_null
+    type: not_null
+    column: product_id
+  - name: product_id_unique
+    type: unique
+    columns: [product_id]
+  - name: product_name_not_null
+    type: not_null
+    column: product_name
+  - name: category_valid
+    type: accepted_values
+    column: category
+    values: [electronics, home, apparel, beauty, grocery, books]
+  - name: list_price_positive
+    type: range
+    column: list_price_cents
+    min: 1
+    max: 100000000
+  - name: cost_non_negative
+    type: range
+    column: cost_cents
+    min: 0
+    max: 100000000
+  - name: is_active_valid
+    type: accepted_values
+    column: is_active
+    values: [true, false]
+  - name: products_min_rows
+    type: min_rows
+    min: 1
