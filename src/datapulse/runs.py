@@ -6,7 +6,7 @@ import json
 import time
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -23,7 +23,7 @@ from datapulse.config import (
 )
 from datapulse.db import connect
 from datapulse.gold import build_gold
-from datapulse.ingest import ingest_landing
+from datapulse.ingest import IngestMode, ingest_landing, resolve_ingest_options
 from datapulse.quality import QualityReport, run_quality
 from datapulse.transform import transform_warehouse
 
@@ -67,6 +67,9 @@ class PipelineRunResult(BaseModel):
     """Structured outcome for an end-to-end ``datapulse run`` execution."""
 
     run_id: str
+    mode: IngestMode = "full"
+    start_date: date | None = None
+    end_date: date | None = None
     status: RunStatus
     started_at: datetime
     finished_at: datetime
@@ -243,13 +246,32 @@ def run_ingest_stage(
     store_dir: Path = DEFAULT_STORE_DIR,
     db_path: Path = DEFAULT_DB_PATH,
     *,
+    incremental: bool = False,
+    start_date: date | str | None = None,
+    end_date: date | str | None = None,
     run_id: str | None = None,
 ) -> StageRunResult:
     """Execute the ingest stage and record metadata in ``ops.pipeline_runs``."""
+    _, parsed_start, parsed_end = resolve_ingest_options(
+        incremental=incremental,
+        start_date=start_date,
+        end_date=end_date,
+    )
     return _execute_stage(
         "ingest",
         db_path,
-        lambda: (ingest_landing(raw_dir, store_dir, db_path), None, None),
+        lambda: (
+            ingest_landing(
+                raw_dir,
+                store_dir,
+                db_path,
+                incremental=incremental,
+                start_date=parsed_start,
+                end_date=parsed_end,
+            ),
+            None,
+            None,
+        ),
         run_id=run_id,
     )
 
@@ -320,6 +342,10 @@ def run_pipeline(
     reports_dir: Path = DEFAULT_REPORTS_DIR,
     sample_limit: int = 5,
     run_id: str | None = None,
+    *,
+    incremental: bool = False,
+    start_date: date | str | None = None,
+    end_date: date | str | None = None,
 ) -> PipelineRunResult:
     """Run ``ingest -> transform -> gold -> quality`` with one shared ``run_id``.
 
@@ -327,6 +353,11 @@ def run_pipeline(
     Every executed stage (whether success or failed) is persisted to
     ``ops.pipeline_runs``.
     """
+    mode, parsed_start, parsed_end = resolve_ingest_options(
+        incremental=incremental,
+        start_date=start_date,
+        end_date=end_date,
+    )
     resolved_run_id = run_id or generate_run_id()
     started_at = datetime.now(UTC)
     t0 = time.perf_counter_ns()
@@ -338,7 +369,13 @@ def run_pipeline(
         (
             "ingest",
             lambda: run_ingest_stage(
-                raw_dir, store_dir, db_path, run_id=resolved_run_id
+                raw_dir,
+                store_dir,
+                db_path,
+                incremental=incremental,
+                start_date=parsed_start,
+                end_date=parsed_end,
+                run_id=resolved_run_id,
             ),
         ),
         (
@@ -384,6 +421,9 @@ def run_pipeline(
 
     return PipelineRunResult(
         run_id=resolved_run_id,
+        mode=mode,
+        start_date=parsed_start,
+        end_date=parsed_end,
         status=overall_status,
         started_at=started_at,
         finished_at=finished_at,

@@ -52,9 +52,9 @@ flowchart LR
 | Gold | `data/warehouse/gold/` | 按统一口径聚合的 4 张指标表（SQL 模型见 `sql/gold/`） | 不直接读取 Landing；不重复实现业务规则 |
 | 看板 | Streamlit 运行时（`src/datapulse/dashboard/app.py`） | 只读 Gold 指标表 + 质量报告 | 不直接读取 Silver/Landing |
 | 报告 | `data/reports/quality/` | 机器可读 JSON 与人工可读 Markdown | 不是数据源 |
-| 运行元数据 | `data/warehouse.duckdb`（`ops.pipeline_runs`） | 每次 `datapulse run` 或单阶段命令的 `run_id`、状态、UTC 起止时间、耗时、摘要 JSON 与错误 | 不参与业务聚合；不放进 Parquet 目录 |
+| 运行元数据与水位线 | `data/warehouse.duckdb`（`ops.pipeline_runs`、`ops.ingest_watermarks`） | 每次 `datapulse run` / `backfill` / 单阶段命令的 `run_id`、状态、UTC 起止时间、耗时、摘要 JSON 与错误；以及 `events` / `orders` 的 `landing_date` 水位线与 UTC 更新时间 | 不参与业务聚合；不放进 Parquet 目录 |
 
-所有 Parquet 文件由 DuckDB 视图暴露：`bronze.*`、`silver.*`、`silver.quarantine_*`、`gold.*`。`ingest`、`transform`、`gold` 各自重建 `data/warehouse/{bronze,silver,gold}/` 下的 Parquet 目录并通过 `CREATE OR REPLACE VIEW` 刷新视图，而不会删除 `warehouse.duckdb` 或 `ops` schema，因此 `ops.pipeline_runs` 历史记录跨重跑保留且本地重复执行业务结果确定。
+所有 Parquet 文件由 DuckDB 视图暴露：`bronze.*`、`silver.*`、`silver.quarantine_*`、`gold.*`。全量模式下的 `ingest` 与每次 `transform`、`gold` 各自重建 `data/warehouse/{bronze,silver,gold}/` 下的 Parquet 目录并通过 `CREATE OR REPLACE VIEW` 刷新视图；增量或回填模式下的 `ingest` 仅新增或替换目标日期的 Bronze Parquet 分区、刷新维度表并按日期维护 `parse_errors.parquet`。这些操作都不会删除 `warehouse.duckdb` 或 `ops` schema，因此 `ops.pipeline_runs` 与 `ops.ingest_watermarks` 跨目录重建保留。
 
 ## 3. 关键设计决策
 
@@ -129,21 +129,32 @@ Quarantine = 业务校验失败 + 重复移除 + 解析失败
   - 任一阶段抛出异常，或 `quality` 返回非 `pass` 门禁状态时，立即将当前阶段以 `status='failed'` 写入 `ops.pipeline_runs`（`quality` 门禁失败仍保留报告摘要 `summary_json` 并在 `error` 中记录失败明细），随后停止后续阶段执行并让 `datapulse run` 以退出码 `1` 退出。
   - 单阶段 CLI 命令 `ingest`、`transform`、`gold`、`quality` 各自生成新的 `run_id` 并写入一条 `stage` 等于命令名的记录，同时保持原有输出与退出码兼容；`generate`、`version`、`dashboard` 不写运行元数据。
 
+### 3.10 Landing → Bronze 增量摄取、水位线与日期范围回填
+
+- **水位线存储（`ops.ingest_watermarks`）**：在 `warehouse.duckdb` 的 `ops` schema 自动建表，列为 `source VARCHAR PRIMARY KEY`（限定 `events` / `orders`）、`watermark_date DATE NOT NULL`、`updated_at TIMESTAMPTZ NOT NULL`（写入 UTC 时间）。水位线以 `landing_date`（`dt=`）为粒度按 source 分别维护，跨 `data/warehouse/` 目录重建保留。
+- **三种模式与严格校验**：`ingest_landing` 支持全量（默认）、增量（`incremental=True`）和日期范围回填（同时提供 `start_date` 与 `end_date`）。`incremental` 与日期范围互斥，`start_date`/`end_date` 必须成对提供且满足 `start_date <= end_date`；非法组合先于任何目录/数据库读写抛出 `ValueError`（CLI 给出明确错误并以 `1` 退出），不产生副作用也不推进水位线。
+- **阶段化提交与容错**：所有模式先完成读取与校验，并把 Parquet 产物构建在临时暂存目录；全部成功后才替换进 `bronze/`（全量模式为目录级整体切换，增量/回填模式逐个用 `os.replace` 替换目标文件），随后刷新 `bronze.*` 视图并写入水位线。读取、解析或参数校验失败不会写入 Bronze 或推进水位线；增量/回填的多文件替换不是跨文件事务，极端文件系统故障下不保证整体回滚，但重跑同一范围可幂等修复。
+- **增量与幂等 no-op**：全量模式重建 Bronze 并把两路水位线重置为各自 Landing 最大 `landing_date`；增量模式保留既有 Bronze，仅处理 `dt > watermark_date` 的 Landing 分区（无水位线时处理全部），且当没有新分区时跳过 Parquet 重写与水位线更新（严格幂等 no-op）。
+- **部分模式下的维度与 `parse_errors` 维护**：非 no-op 的增量/回填模式仍会刷新 `users` / `products` 维度表，并按 `(source, landing_date)` 替换已处理日期的 `bronze/parse_errors.parquet` 行、保留未处理日期与其他 source 的行，重复回填同一范围不会累积重复解析错误。
+- **回填与水位线单调性**：回填模式仅处理 `start_date <= dt <= end_date`（含端点，不受水位线限制）的 Landing 分区并替换对应 Bronze 分区，其他日期分区保持不动；水位线只能前进不能后退（仅当处理到更晚日期或原本无水位线时推进，回填历史日期不降低水位线）。
+- **编排集成与边界**：`datapulse run --incremental` 将增量标志传入 `run_pipeline`，`datapulse backfill --start-date ... --end-date ...` 以回填模式串联运行 `ingest → transform → gold → quality`，四阶段继续共享同一 `run_id` 写入 `ops.pipeline_runs` 并失败即停。**需明确的是：当前增量与分区替换仅实现在 Landing → Bronze 层，Silver 与 Gold 仍从 Bronze 全量重建，尚未实现端到端增量存储。**
+
 ## 4. 当前测试覆盖
 
 - 生成器：分区与 manifest、全部脏数据类型注入、零注入纯净模式、固定 seed 可复现、非法参数拒绝。
 - 质量引擎：7 类行级/数据集级规则的正反例、`min_rows`、`warn` 语义、缺失关系、合约加载校验、报告输出。
 - 端到端：`generate → ingest → transform → gold → quality` 的精确对账、迟到标记、只保留合法行、重复重建结果一致、CLI 全流程、篡改 Silver 后门禁失败。
 - 编排与运行元数据：`datapulse run` 成功路径与四阶段共享 `run_id`、阶段异常即时阻断、质量门禁阻断与 `warn` 放行、单阶段 CLI 与非管道命令行为区分、重复运行无主键冲突且数值稳定（`tests/test_pipeline_run.py`）。
+- 增量摄取与回填：`ops.ingest_watermarks` 建表与抗目录重建、增量分区过滤与幂等 no-op、跨源异步到达、增量结果与完整全量重建等价、历史回填不退水位线与 `parse_errors` 按日期防重、非法参数拒绝与中途中止无副作用、`datapulse ingest --incremental` / `run --incremental` / `backfill` 成功与失败路径（`tests/test_incremental.py`）。
 - Gold：每日/漏斗/留存/小时指标与独立 SQL 重算逐项对账；形成 107 项质量检查（4 张 Silver + 4 张 Gold）。
-- 看板：AppTest 渲染核心指标、日期筛选、缺失数据库错误提示；当前共 47 个测试。
+- 看板：AppTest 渲染核心指标、日期筛选、缺失数据库错误提示；当前共 56 个测试。
 
 ## 5. 已知边界（会被面试官追问，提前准备）
 
-1. MVP 当前仍采用**全量重建**而非增量；M3a 已补充 `ops.pipeline_runs` 运行元数据与 `datapulse run` 串联编排，增量水位线与历史回填仍在 M3 后续范围。
+1. **Silver / Gold 仍从 Bronze 全量重建**：M3b 已落地 Landing → Bronze 增量摄取（`ops.ingest_watermarks`）、日期范围回填及 `datapulse run --incremental` / `datapulse backfill` 编排，但 `transform_warehouse` 与 `build_gold` 仍每次全量重建 Silver 与 Gold，尚未实现端到端增量存储。
 2. 质量引擎是行级规则 + `min_rows`；Gold 指标对账目前通过测试独立重算验证，尚未做成通用质量规则。新鲜度、行数异常与通用跨表对账在 M3 后续扩展。
 3. 隔离区保留业务列与原因，只有解析失败的行保留 `raw_line`；不是完整的原始字节重放系统。
 4. 仍是单机 DuckDB；千万级/流式扩展在 M4 用 Spark/Flink 对比并记录基准。
-5. M3a 已补充 `datapulse run` CLI 串联执行与 GitHub Actions CI 工作流（`ruff check .` + `pytest`）；CI 的 YAML、pytest 与 ruff 已在本地验证，远端尚未首次运行。Prefect/Dagster 调度、告警通知与容器部署仍在后续范围。
+5. M3 已补充 `datapulse run` / `backfill` CLI 串联执行与 GitHub Actions CI 工作流（`ruff check .` + `pytest`）；CI 的 YAML、pytest 与 ruff 已在本地验证，远端尚未首次运行。失败重试、Prefect/Dagster 调度、告警通知与容器部署仍在后续范围。
 6. 漏斗按 `event_date + session_id` 定义；如果真实业务会话跨越午夜，需要先定义会话归属日（如按会话开始日或最晚事件日）并在 Silver 中派生 `session_date`，当前合成数据保证会话不跨天并有测试断言。
 7. Gold 留存为购买队列留存；没有活跃留存或登录留存，也未处理多商品订单、退款与币种。

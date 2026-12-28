@@ -23,7 +23,9 @@ from datapulse.config import (
     DEFAULT_STORE_DIR,
 )
 from datapulse.generate import GeneratorConfig, generate_dataset
+from datapulse.ingest import resolve_ingest_options
 from datapulse.runs import (
+    PipelineRunResult,
     run_gold_stage,
     run_ingest_stage,
     run_pipeline,
@@ -129,15 +131,54 @@ def ingest(
     db: Annotated[
         Path, typer.Option("--db", help="DuckDB warehouse file.")
     ] = DEFAULT_DB_PATH,
+    incremental: Annotated[
+        bool,
+        typer.Option(
+            "--incremental",
+            help="Ingest only Landing partitions newer than stored watermarks.",
+        ),
+    ] = False,
+    start_date: Annotated[
+        str | None,
+        typer.Option(
+            "--start-date",
+            help="Backfill start landing date (YYYY-MM-DD, inclusive).",
+        ),
+    ] = None,
+    end_date: Annotated[
+        str | None,
+        typer.Option(
+            "--end-date",
+            help="Backfill end landing date (YYYY-MM-DD, inclusive).",
+        ),
+    ] = None,
 ) -> None:
     """Ingest Landing JSONL/CSV into Bronze Parquet."""
-    stage_result = run_ingest_stage(raw, store, db)
+    try:
+        _, parsed_start, parsed_end = resolve_ingest_options(
+            incremental=incremental,
+            start_date=start_date,
+            end_date=end_date,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Invalid ingest options:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    stage_result = run_ingest_stage(
+        raw,
+        store,
+        db,
+        incremental=incremental,
+        start_date=parsed_start,
+        end_date=parsed_end,
+    )
     if stage_result.status != "success" or stage_result.summary is None:
         console.print(f"[red]Ingest failed:[/red] {stage_result.error}")
         raise typer.Exit(code=1)
     summary = stage_result.summary
     console.print(
-        f"[bold green]Bronze ready[/bold green] at [cyan]{store / 'bronze'}[/cyan]"
+        f"[bold green]Bronze ready[/bold green] at [cyan]{store / 'bronze'}[/cyan] "
+        f"(mode={summary['mode']})"
     )
     console.print(
         f"  dimensions: {summary['users']} users, {summary['products']} products"
@@ -149,6 +190,23 @@ def ingest(
     console.print(
         f"  parse errors: {summary['parse_errors']} "
         f"({summary['parse_error_sources']})"
+    )
+    console.print(
+        f"  partitions: events new={len(summary['new_event_partitions'])} "
+        f"skipped={len(summary['skipped_event_partitions'])} | "
+        f"orders new={len(summary['new_order_partitions'])} "
+        f"skipped={len(summary['skipped_order_partitions'])}"
+    )
+    if summary["new_event_partitions"] or summary["new_order_partitions"]:
+        console.print(
+            f"  processed dates: events={summary['new_event_partitions']}, "
+            f"orders={summary['new_order_partitions']}"
+        )
+    elif summary.get("noop"):
+        console.print("  status: no new partitions (no-op)")
+    console.print(
+        f"  watermarks: events={summary['watermarks']['events']}, "
+        f"orders={summary['watermarks']['orders']}"
     )
     console.print(f"  run_id: [dim]{stage_result.run_id}[/dim]")
     console.print("  next: [cyan]datapulse transform[/cyan]")
@@ -267,6 +325,48 @@ def quality(
         raise typer.Exit(code=1)
 
 
+def _render_pipeline_result(result: PipelineRunResult, reports_dir: Path) -> None:
+    header_color = "green" if result.status == "success" else "red"
+    mode_label: str = result.mode
+    if (
+        result.mode == "backfill"
+        and result.start_date is not None
+        and result.end_date is not None
+    ):
+        mode_label = (
+            f"backfill ({result.start_date.isoformat()}..{result.end_date.isoformat()})"
+        )
+    console.print(
+        f"[bold {header_color}]Pipeline {result.status.upper()}[/bold {header_color}] "
+        f"| mode={mode_label} | run_id={result.run_id} | duration={result.duration_ms}ms"
+    )
+    for stage in result.stages:
+        stage_color = "green" if stage.status == "success" else "red"
+        console.print(
+            f"  {stage.stage}: [{stage_color}]{stage.status}[/{stage_color}] "
+            f"({stage.duration_ms}ms)"
+        )
+        if stage.stage == "ingest" and stage.summary is not None:
+            summary = stage.summary
+            console.print(
+                f"    ingest detail: events new={len(summary['new_event_partitions'])} "
+                f"skipped={len(summary['skipped_event_partitions'])}, "
+                f"orders new={len(summary['new_order_partitions'])} "
+                f"skipped={len(summary['skipped_order_partitions'])}, "
+                f"watermarks={summary['watermarks']}"
+            )
+    if result.quality_status is not None:
+        q_color = "green" if result.quality_status == "pass" else "red"
+        console.print(
+            f"  quality status: [{q_color}]{result.quality_status.upper()}[/{q_color}]"
+        )
+        console.print(f"  reports: [cyan]{reports_dir / 'quality_report.md'}[/cyan]")
+    if result.status != "success":
+        if result.error:
+            console.print(f"  [red]error:[/red] {result.error}")
+        raise typer.Exit(code=1)
+
+
 @app.command()
 def run(
     raw: Annotated[
@@ -290,6 +390,13 @@ def run(
     sample_limit: Annotated[
         int, typer.Option("--sample-limit", help="Failed sample rows to keep per check.")
     ] = 5,
+    incremental: Annotated[
+        bool,
+        typer.Option(
+            "--incremental",
+            help="Ingest only Landing partitions newer than stored watermarks.",
+        ),
+    ] = False,
 ) -> None:
     """Run ingest -> transform -> gold -> quality with shared run metadata."""
     result = run_pipeline(
@@ -300,28 +407,77 @@ def run(
         gold_sql_dir=gold_sql,
         reports_dir=reports_dir,
         sample_limit=sample_limit,
+        incremental=incremental,
     )
-    header_color = "green" if result.status == "success" else "red"
-    console.print(
-        f"[bold {header_color}]Pipeline {result.status.upper()}[/bold {header_color}] "
-        f"| run_id={result.run_id} | duration={result.duration_ms}ms"
-    )
-    for stage in result.stages:
-        stage_color = "green" if stage.status == "success" else "red"
+    _render_pipeline_result(result, reports_dir)
+
+
+@app.command()
+def backfill(
+    start_date: Annotated[
+        str | None,
+        typer.Option(
+            "--start-date",
+            help="Backfill start landing date (YYYY-MM-DD, inclusive).",
+        ),
+    ] = None,
+    end_date: Annotated[
+        str | None,
+        typer.Option(
+            "--end-date",
+            help="Backfill end landing date (YYYY-MM-DD, inclusive).",
+        ),
+    ] = None,
+    raw: Annotated[
+        Path, typer.Option("--raw", help="Landing/raw data directory.")
+    ] = DEFAULT_RAW_DIR,
+    store: Annotated[
+        Path, typer.Option("--store", help="Parquet store directory.")
+    ] = DEFAULT_STORE_DIR,
+    db: Annotated[
+        Path, typer.Option("--db", help="DuckDB warehouse file.")
+    ] = DEFAULT_DB_PATH,
+    contracts: Annotated[
+        Path, typer.Option("--contracts", help="Directory containing YAML contracts.")
+    ] = DEFAULT_CONTRACTS_DIR,
+    gold_sql: Annotated[
+        Path, typer.Option("--gold-sql", help="Directory containing Gold SQL models.")
+    ] = DEFAULT_GOLD_SQL_DIR,
+    reports_dir: Annotated[
+        Path, typer.Option("--reports-dir", help="Quality report output directory.")
+    ] = DEFAULT_REPORTS_DIR,
+    sample_limit: Annotated[
+        int, typer.Option("--sample-limit", help="Failed sample rows to keep per check.")
+    ] = 5,
+) -> None:
+    """Backfill a landing date range and run transform -> gold -> quality."""
+    if start_date is None or end_date is None:
         console.print(
-            f"  {stage.stage}: [{stage_color}]{stage.status}[/{stage_color}] "
-            f"({stage.duration_ms}ms)"
+            "[red]Invalid backfill options:[/red] "
+            "--start-date and --end-date are both required"
         )
-    if result.quality_status is not None:
-        q_color = "green" if result.quality_status == "pass" else "red"
-        console.print(
-            f"  quality status: [{q_color}]{result.quality_status.upper()}[/{q_color}]"
-        )
-        console.print(f"  reports: [cyan]{reports_dir / 'quality_report.md'}[/cyan]")
-    if result.status != "success":
-        if result.error:
-            console.print(f"  [red]error:[/red] {result.error}")
         raise typer.Exit(code=1)
+    try:
+        _, parsed_start, parsed_end = resolve_ingest_options(
+            start_date=start_date,
+            end_date=end_date,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Invalid backfill options:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    result = run_pipeline(
+        raw_dir=raw,
+        store_dir=store,
+        db_path=db,
+        contracts_dir=contracts,
+        gold_sql_dir=gold_sql,
+        reports_dir=reports_dir,
+        sample_limit=sample_limit,
+        start_date=parsed_start,
+        end_date=parsed_end,
+    )
+    _render_pipeline_result(result, reports_dir)
 
 
 @app.command()

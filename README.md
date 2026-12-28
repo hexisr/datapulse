@@ -2,7 +2,7 @@
 
 > 端到端电商数据管道与指标平台 —— 面向数据工程 / 数据开发岗位的开源作品集项目
 
-> 状态：**M0–M2 完成，M3 进行中**。本地已可运行 `generate → datapulse run（ingest → transform → gold → quality）→ dashboard`：合成数据生成、Bronze/Silver/Gold 分层、数据质量契约与隔离区、指标集市、`ops.pipeline_runs` 运行元数据、Streamlit 看板与 GitHub Actions CI 工作流均已落地（CI 待首次远端运行验证）；增量处理、回填与 Prefect/Dagster 调度将在 M3 后续补齐。
+> 状态：**M0–M2 完成，M3 进行中**。本地已可运行 `generate → datapulse run / backfill → dashboard`：合成数据生成、Bronze/Silver/Gold 分层、Landing→Bronze 增量摄取与水位线（`ops.ingest_watermarks`）、日期范围回填（`datapulse backfill`）、数据质量契约与隔离区、指标集市、`ops.pipeline_runs` 运行元数据、Streamlit 看板与 GitHub Actions CI 工作流均已落地（CI 待首次远端运行验证）；当前 Silver 与 Gold 仍从 Bronze 全量重建，端到端 Silver/Gold 增量存储、失败重试与 Prefect/Dagster 调度将在 M3 后续推进。
 
 ![DataPulse 数据驾驶舱](docs/images/dashboard.png)
 
@@ -64,9 +64,17 @@ datapulse generate --out data/raw --days 7 --sessions-per-day 2000 `
 # 一键串联运行 ingest → transform → gold → quality（共享 run_id，记录到 ops.pipeline_runs）
 datapulse run
 
+# 增量模式：仅摄取 dt > ops.ingest_watermarks 水位线的 Landing 分区，随后全量重建 Silver/Gold
+datapulse run --incremental
+
+# 日期范围回填：重算指定落地日期区间（含端点）的 Bronze 分区，并串联运行 transform → gold → quality
+datapulse backfill --start-date 2026-12-22 --end-date 2026-12-24
+
 # 也可按阶段单独执行（同样会向 ops.pipeline_runs 写入单阶段运行记录）
 # Landing → Bronze（容错 JSON 解析，坏行进 parse_errors 不中断批次）
 datapulse ingest
+datapulse ingest --incremental
+datapulse ingest --start-date 2026-12-22 --end-date 2026-12-24
 
 # Bronze → Silver（契约校验、去重、迟到标记、坏行/重复行隔离）
 datapulse transform
@@ -85,7 +93,12 @@ datapulse dashboard
 .\.venv\Scripts\ruff.exe check .
 ```
 
-各命令的默认参数即 `data/raw`、`data/warehouse`、`data/warehouse.duckdb`、`contracts`、`sql/gold`、`data/reports/quality`。直接运行 `datapulse run`（或依次运行 `datapulse ingest`、`datapulse transform`、`datapulse gold`、`datapulse quality`）后再执行 `datapulse dashboard` 即可完成全流程。`datapulse run` 支持 `--raw`、`--store`、`--db`、`--contracts`、`--gold-sql`、`--reports-dir`、`--sample-limit` 覆盖默认路径。
+各命令的默认参数即 `data/raw`、`data/warehouse`、`data/warehouse.duckdb`、`contracts`、`sql/gold`、`data/reports/quality`。直接运行 `datapulse run`（或依次运行 `datapulse ingest`、`datapulse transform`、`datapulse gold`、`datapulse quality`）后再执行 `datapulse dashboard` 即可完成全流程。`datapulse run` 与 `datapulse backfill` 支持 `--raw`、`--store`、`--db`、`--contracts`、`--gold-sql`、`--reports-dir`、`--sample-limit` 覆盖默认路径。
+
+**增量与回填说明及当前限制**：
+- `ops.ingest_watermarks` 在 `warehouse.duckdb` 中按 `events` 与 `orders` 分别维护 `landing_date`（`dt=`）水位线，重建 `data/warehouse/` 目录不会清除水位线；`--incremental` 下无新分区时为幂等 no-op，不重写 Bronze 与水位线。
+- 日期范围回填（`datapulse ingest --start-date ... --end-date ...` 或 `datapulse backfill`）仅替换指定落地日期区间的 Bronze 分区并按 `(source, landing_date)` 维护 `parse_errors`，保留其他日期分区；回填旧日期不会降低水位线，处理到更晚日期时才会推进。
+- **边界限制**：当前增量与按分区替换仅实现在 **Landing → Bronze** 阶段；**Silver 与 Gold 仍从 Bronze 全量重建**，尚未实现端到端 Silver/Gold 增量存储。
 
 看板默认聚焦“首个有订单的日期 → 最后日期”（本次为 2026-12-22 ~ 12-28）；侧栏日期选择器可扩展到 12-19 ~ 12-21（迟到会话归属日）。
 
@@ -144,7 +157,8 @@ datapulse/
 - [ ] M3：编排、增量、幂等与 CI（进行中）
   - [x] `ops.pipeline_runs` 运行元数据与 `datapulse run` 串联执行
   - [x] GitHub Actions CI 工作流（`ruff check .` + `pytest`；待推送后远端验证）
-  - [ ] 增量处理、失败重试与历史回填
+  - [x] Landing → Bronze 增量摄取与水位线（`ops.ingest_watermarks`）、日期范围回填（`datapulse backfill`）及 `datapulse run --incremental`（Silver/Gold 仍从 Bronze 全量重建）
+  - [ ] 端到端 Silver / Gold 增量存储、失败重试
   - [ ] Prefect 或 Dagster 本地编排集成
 - [ ] M4：Spark / 流式扩展与性能基准
 - [ ] M5：演示视频、架构图与面试材料
