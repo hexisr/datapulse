@@ -1,42 +1,56 @@
 %% DataPulse architecture — canonical Mermaid source, aligned with docs/images/architecture.svg
-%% Baseline: main @ 9878dfb. Incremental/backfill scope is Landing -> Bronze only;
-%% Silver and Gold are rebuilt in full by transform / gold. Prefect / Dagster / Spark
-%% are roadmap items and are intentionally NOT drawn as implemented.
+%% End-to-end incremental & backfill spans Landing -> Bronze -> Silver -> Gold
+%% (default `datapulse run` stays full rebuild; retention_cohort recomputes globally
+%% then diffs by cohort; dimension tables refresh in full; not CDC/upsert).
+%% Dagster local orchestration passes settings.incremental to ingest_op only;
+%% transform_op / gold_op still run full rebuilds.
+%% Prefect / Spark / Flink / Kafka / remote scheduling / CDC upsert / 100M / cloud
+%% remain unimplemented roadmap items.
 flowchart LR
     subgraph SRC["合成数据源 · datapulse generate"]
         direction TB
-        GEN["events JSONL · orders CSV<br/>users / products CSV · _manifest.json"]
+        GEN["events JSONL · orders CSV<br/>users / products CSV · _manifest.json<br/>7 天参考运行：39,379 事件 · 772 订单"]
     end
 
-    subgraph INCR["增量 / 回填作用域（分区级：仅 Landing → Bronze）"]
+    subgraph E2E["端到端增量 / 回填作用域（Landing → Bronze → Silver → Gold；默认 run 仍全量，无变更 no-op，非 CDC）"]
         direction LR
-        L["Landing<br/>data/raw/ · events 与 orders 按 dt=YYYY-MM-DD 分区<br/>users / products CSV · _manifest.json"]
-        I["ingest<br/>容错解析 · 按 dt 分区摄取"]
-        B["Bronze<br/>events / orders（字符串 Parquet）<br/>users / products · parse_errors.parquet"]
+        L["Landing<br/>data/raw/ · events / orders 按 dt=YYYY-MM-DD 分区<br/>users / products CSV · _manifest.json"]
+        I["ingest<br/>容错解析 · 全量 / dt&gt;水位线增量 / 日期回填"]
+        B["Bronze<br/>events / orders（字符串 Parquet）<br/>users / products（维表全量）· parse_errors.parquet"]
+        T["transform<br/>TRY_CAST · 契约逐行打标 · 最早落地去重<br/>增量闭包：维表 / 有效订单 / 跨分区重复"]
+        S["Silver<br/>events / orders（按 landing_date 分区）<br/>users / products（小表全量）· 旧单文件只读"]
+        Q["Quarantine（按 landing_date 分区）<br/>业务校验失败 · 重复行 · 解析失败<br/>reasons；仅解析失败保留 raw_line"]
+        G["Gold · 4 张指标集市表（sql/gold/*.sql）<br/>daily_metrics / funnel_daily / hourly_metrics（按业务 date 分区）<br/>retention_cohort（全局计算后按 cohort_date 对比写回）"]
     end
 
-    subgraph FULL["全量重建作用域（transform / gold 每次全量）"]
-        direction LR
-        T["transform<br/>TRY_CAST · 契约逐行打标 · 主键去重"]
-        S["Silver<br/>events / orders / users / products<br/>类型化 Parquet + 视图"]
-        Q["Quarantine<br/>业务校验失败 · 重复行 · 解析失败<br/>reasons；仅解析失败保留 raw_line"]
-        G["Gold · 4 张指标集市表<br/>daily_metrics<br/>funnel_daily<br/>retention_cohort<br/>hourly_metrics"]
-    end
-
-    subgraph GOV["质量与运维"]
+    subgraph GOV["契约、质量门禁与运维元数据"]
         direction TB
-        C["contracts/*.yaml（8 份）"]
-        RUN["datapulse run / backfill<br/>串联 ingest → transform → gold → quality<br/>共享 run_id · 失败即停"]
-        QG["datapulse quality · 质量门禁<br/>Silver 4 表 + Gold 4 表 = 107 项检查<br/>error → 退出码 1；warn 仅记录"]
+        C["contracts/*.yaml（8 份）<br/>4 Silver + 4 Gold · 同一来源两处复用"]
+        QG["datapulse quality · 质量门禁<br/>8 张表 / 107 项检查 · 增量 no-op 后仍复核<br/>error → 退出码 1；warn 仅记录"]
         R["quality_report.json / .md"]
-        OPS["warehouse.duckdb · ops schema<br/>ops.pipeline_runs<br/>ops.ingest_watermarks"]
+        OPS["warehouse.duckdb · ops schema（跨目录重建保留）<br/>ops.pipeline_runs · ops.ingest_watermarks<br/>ops.pending_changes · ops.stage_modes · ops.pipeline_retries"]
     end
 
-    UI["Streamlit 驾驶舱<br/>只读 gold.* 与 quality_report.json"]
+    subgraph ORC["编排、历史查询与失败重试"]
+        direction TB
+        CLI["CLI 编排与运维<br/>datapulse run（全量）/ run --incremental / backfill<br/>datapulse runs（只读历史与水位线 / --json）<br/>datapulse retry（新 run_id · 跳过阶段不记假成功 · 不恢复历史路径/模式）"]
+        DAG["Dagster 1.13 本地 4-op 编排<br/>datapulse dagster / dagster dev -f ...<br/>4-op 共享 run_id · 写 ops.pipeline_runs · 失败即停<br/>边界：仅 ingest_op 透传 incremental，transform/gold 仍全量"]
+    end
+
+    subgraph BENCH["M4 单机规模基准（已实测 · 全量模式 · 107/107 PASS）"]
+        direction TB
+        BM["benchmarks/benchmark_pipeline.py（30 天 · seed=42）<br/>100k: 5.16s 管道 / 421 MiB · 1M: 14.02s / 814 MiB<br/>10M（10,005,023 有效事件）: 115.47s 管道 · 197.83s 总 · 3.39 GiB RSS"]
+    end
+
+    UI["Streamlit 驾驶舱<br/>只读 gold.* 与 quality_report.json<br/>不直接读 Silver / Landing"]
+
+    subgraph ROADMAP["ROADMAP · 尚未实现"]
+        direction TB
+        RM["Prefect · Spark / Flink / Kafka 流式 · 远程调度/告警/容器<br/>CDC upsert · 1 亿级 / 云端基准 · 带旁白录屏与作者验收"]
+    end
 
     GEN --> L
-    L --> I --> B
-    B --> T
+    L --> I --> B --> T
     T --> S
     T -->|业务失败 / 重复行| Q
     S --> G
@@ -47,14 +61,12 @@ flowchart LR
     QG --> R
     G -->|只读| UI
     R -->|质量面板| UI
-    I -.->|run 元数据 / 水位线| OPS
-    T -.->|run 元数据| OPS
-    G -.->|run 元数据| OPS
+    I -.->|run / 水位线 / pending| OPS
+    T -.->|run / pending / mode| OPS
+    G -.->|run / pending / mode| OPS
     QG -.->|run 元数据| OPS
-    RUN -.->|编排| I
-    RUN -.->|编排| T
-    RUN -.->|编排| G
-    RUN -.->|编排| QG
+    CLI -.->|编排 / 查询 / 重试血缘| OPS
+    DAG -.->|4-op 共享 run_id| OPS
 
     classDef source fill:#f1f5f9,stroke:#64748b,color:#0f172a
     classDef landing fill:#ccfbf1,stroke:#0d9488,color:#134e4a
@@ -65,11 +77,13 @@ flowchart LR
     classDef quality fill:#d1fae5,stroke:#047857,color:#064e3b
     classDef ui fill:#e0f2fe,stroke:#0369a1,color:#0c4a6e
     classDef ops fill:#f3e8ff,stroke:#7c3aed,color:#4c1d95
-    classDef cmd fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+    classDef cmd fill:#eef2ff,stroke:#4f46e5,color:#312e81
+    classDef bench fill:#f0f9ff,stroke:#0284c7,color:#0c4a6e
+    classDef roadmap fill:#f8fafc,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
 
     class GEN source
     class L landing
-    class I,T,RUN cmd
+    class I,T,CLI,DAG cmd
     class B bronze
     class S silver
     class Q quarantine
@@ -77,3 +91,5 @@ flowchart LR
     class C,QG,R quality
     class UI ui
     class OPS ops
+    class BM bench
+    class RM roadmap

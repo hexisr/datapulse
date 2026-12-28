@@ -2,189 +2,271 @@
 
 [![CI](https://github.com/hexisr/datapulse/actions/workflows/ci.yml/badge.svg)](https://github.com/hexisr/datapulse/actions/workflows/ci.yml)
 
-> 端到端电商数据管道与指标平台 —— 面向数据工程 / 数据开发岗位的开源作品集项目
+> 端到端电商数据管道与指标平台 —— 面向数据工程 / 数据开发岗位的开源作品集项目（[GitHub 仓库](https://github.com/hexisr/datapulse)）
 
-> 状态：**M0–M2 完成，M3 进行中，M5 求职文档已补齐（演示视频与最终打磨待完成）**。本地已可运行 `generate → datapulse run / backfill → dashboard`：合成数据生成、Bronze/Silver/Gold 分层、Landing→Bronze 增量摄取与水位线（`ops.ingest_watermarks`）、日期范围回填（`datapulse backfill`）、**端到端 Silver/Gold 增量刷新（按落地日期/业务日期分区，无变更 no-op）**、数据质量契约与隔离区、指标集市、`ops.pipeline_runs` 运行元数据、Streamlit 看板与 GitHub Actions CI 工作流均已落地（GitHub Actions 远端 CI 已运行通过）；失败重试与 Prefect/Dagster 调度仍待 M3 后续推进；面试问答、演示脚本与简历要点已整理至 `docs/`，演示视频与最终打磨待完成。
+> 状态：**M0–M3 全部完成；M4 本地单机规模基准（100k / 1M / 10M）已完成，Spark / Flink / Kafka 流式扩展待做；M5 作品集文档、架构图与真实看板演示 GIF 已完成，带旁白完整录屏与作者自测待完成**。
+>
+> 测试与 CI：本地 **86 项 pytest 测试（11 个测试文件）**与 `ruff check .` 全部通过；GitHub Actions CI 工作流安装 `.[dev,dashboard,orchestration]` 并运行 `ruff check .` 与 `pytest`（此前 56 测试版本已在远端 CI 通过，当前 86 测试版本尚未推送验证，远端 CI 将在推送后自动运行，实时状态见顶部徽章）。
+
+## 系统架构
+
+![DataPulse 数据管道与指标平台架构](docs/images/architecture.svg)
+
+*架构总览（矢量原图：[architecture.svg](docs/images/architecture.svg) · 2× 位图：[architecture.png](docs/images/architecture.png) · Mermaid 源码：[architecture.mmd](docs/diagrams/architecture.mmd)）。覆盖 Landing → Bronze → Silver（+ Quarantine）→ Gold 端到端增量与回填、YAML 数据契约与质量门禁、5 张 `ops.*` 元数据表、`runs` / `retry`、Dagster 本地编排与 M4 实测基准。*
+
+## 看板演示
+
+![DataPulse 看板交互演示 GIF](docs/images/demo.gif)
+
+*真实 Streamlit 看板 10 帧操作演示（无旁白 GIF）：展示默认业务日期区间、将日期选择器前移至 12-19 ~ 12-21 查看迟到非转化流量、日指标明细与 CSV 导出、漏斗与支付订单对账及 8 表 / 107 项质量门禁。*
+
+<details>
+<summary>查看看板全页静态截图（docs/images/dashboard.png）</summary>
 
 ![DataPulse 数据驾驶舱](docs/images/dashboard.png)
 
-*DataPulse 驾驶舱：GMV、会话转化漏斗、首购队列留存、分时流量与成交，以及 8 张表 / 107 项检查的质量门禁面板。*
+*DataPulse 驾驶舱全页视图：核心 KPI、每日 GMV 趋势、会话严格漏斗、首购队列留存热力图、分时流量成交与质量门禁面板。*
+
+</details>
 
 ## 这个项目解决什么问题
 
-一个模拟电商业务从“用户行为日志 + 订单/支付数据”到“经营指标”的完整链路：
+项目完整模拟电商业务从“用户行为日志 + 订单 / 支付数据”到“经营指标集市与质量门禁”的数据工程闭环：
 
+```text
+合成数据源 → Landing → Bronze（容错解析）→ Silver（契约清洗 / 去重 / 隔离）→ Gold（指标集市）→ 质量门禁 / Streamlit 看板
 ```
-合成数据源 → 原始落地层 → 清洗与校验 → 分层数仓 → 指标集市 → 看板 / 质量报告
-```
 
-它关注的不是“跑通一个脚本”，而是数据工程岗位真正会问的问题：
+它聚焦数据工程岗位高频考察的核心工程问题：
 
-- 重复、迟到、乱序、字段缺失、金额异常的数据怎么处理？
-- 重跑会不会重复计数？能不能安全回填历史分区？
-- 指标口径如何统一定义、如何对账？
-- 数据质量如何变成流水线的门禁，而不是事后补报表？
-- 数据量从 10 万涨到 1000 万时，存储布局和查询性能怎么变？
+- 重复、迟到、乱序、缺字段、非法 JSON、孤儿外键、未来时间、金额不一致如何可审计地处理？
+- 重跑会不会重复计数？如何做端到端分区级增量、历史回填与无变更 no-op？
+- 指标口径如何统一定义并与底层明细逐项对账？
+- 数据质量如何成为阻断式流水线门禁，且失败后如何查询历史、定位阶段并安全重试？
+- 单机从 10 万扩展到 1000 万有效事件时，瓶颈、内存峰值、磁盘压缩与向分布式演进的拐点在哪？
 
-## MVP 范围（本地可运行）
+## 核心能力与技术栈
 
-| 模块 | 内容 |
-| --- | --- |
-| 数据生成 | 固定随机种子的电商行为/订单/支付模拟器，主动注入重复、迟到会话、缺字段、非法 JSON、孤儿用户、未来时间、金额不一致等问题 |
-| 存储 | Parquet 分区 + DuckDB 本地分析，按 Landing / Bronze / Silver / Gold 分层 |
-| 数据质量 | 基于 YAML 契约的规则引擎：非空、唯一、枚举、范围、引用完整性、条件必填、自定义 SQL 表达式、最小行数；支持隔离与阻断门禁 |
-| 指标集市 | `gold.daily_metrics`、`gold.funnel_daily`、`gold.retention_cohort`、`gold.hourly_metrics`，口径见 [docs/METRICS.md](docs/METRICS.md) |
-| 看板 | Streamlit 数据驾驶舱：核心 KPI、GMV 趋势、会话漏斗、队列留存热力图、分时流量与成交、明细导出、质量门禁面板 |
-| 工程化 | CLI（含 `datapulse run` 串联编排）、`ops.pipeline_runs` 运行元数据、pytest 单元/集成测试（含 Streamlit AppTest）、ruff、GitHub Actions CI |
-
-**MVP 明确不做**：不接真实用户数据，不宣称生产级高可用，不追求“大而全”的组件堆砌；流式与 Spark/Flink 放到后续里程碑。
-
-## 计划技术栈
-
-| 层 | 选型 | 说明 |
+| 维度 | 选型与实现 | 说明 |
 | --- | --- | --- |
-| 语言 | Python 3.12 | 数据生成、管道、质量引擎与看板；后续补充 Java/Scala 或 PySpark |
-| 查询/存储 | DuckDB + Parquet | 本地优先，无需 Docker 即可演示；后续演进到 Spark/Flink + 对象存储 |
-| CLI | Typer + Rich | 统一入口与清晰输出 |
-| 校验 | 自研轻量数据契约引擎 | 同时驱动 Silver 隔离与质量门禁；后续可抽离为独立开源工具 |
-| 看板 | Streamlit + Altair | 快速做出可演示的内部指标看板 |
-| 测试 | pytest + ruff | 生成器、质量规则、指标对账、看板渲染均有测试 |
-| 持续集成 | GitHub Actions | 已配置 `push` / `pull_request` 运行 `ruff check .` 与 `pytest`（已在 GitHub Actions 远端运行通过） |
+| 语言与 CLI | Python 3.12 + Typer + Rich | 统一命令入口：`generate` / `ingest` / `transform` / `gold` / `quality` / `run` / `backfill` / `runs` / `retry` / `dagster` / `dashboard` |
+| 存储与计算 | DuckDB + Parquet（ZSTD） | 本地优先，无需 Docker 即可完整演示；按 Landing / Bronze / Silver（+ Quarantine）/ Gold 分层 |
+| 端到端增量与回填 | `ops.ingest_watermarks` + `ops.pending_changes` + `ops.stage_modes` | Landing → Bronze → Silver → Gold 全链路增量与回填、无变更 no-op、旧单文件只读兼容；默认 `datapulse run` 保留全量重建（见 [ADR 0002](docs/ADR/0002-incremental-silver-gold.md)） |
+| 数据质量契约 | 自研 YAML 规则引擎（`contracts/*.yaml`） | 同一份契约同时驱动 Silver 逐行打标隔离与 `quality` 独立门禁复核（8 张表、107 项检查；`error` 退出码 1，`warn` 仅记录） |
+| 指标集市 | 独立 SQL 模型（`sql/gold/*.sql`） | `gold.daily_metrics`、`gold.funnel_daily`、`gold.retention_cohort`、`gold.hourly_metrics`，口径见 [docs/METRICS.md](docs/METRICS.md) |
+| 运行元数据与重试 | `ops.pipeline_runs` + `ops.pipeline_retries` | 四阶段共享 `run_id`、失败即停；`datapulse runs` 只读查询历史与水位线；`datapulse retry` 以新 `run_id` 从失败/更早阶段重试并记录血缘 |
+| 本地编排 | CLI 编排 + Dagster 1.13（可选 `.[orchestration]`） | 提供 `datapulse dagster` / `python -m datapulse.orchestration.dagster_job` / `dagster dev -f ...` 四 op 本地编排 |
+| 看板 | Streamlit + Altair（可选 `.[dashboard]`） | 只读 `gold.*` 与 `quality_report.json`，含日期筛选、明细导出与质量门禁面板 |
+| 规模基准 | `benchmarks/benchmark_pipeline.py` + `psutil` | 实测 100k / 1M / 10M 三档规模的耗时、RSS 峰值与存储压缩，结果提交至 `benchmarks/results/` 与 [docs/BENCHMARKS.md](docs/BENCHMARKS.md) |
+| 测试与 CI | pytest（86 测试 / 11 文件）+ ruff + GitHub Actions | 覆盖生成器、质量引擎、端到端对账、增量/回填、`runs`/`retry`、Dagster、基准纯函数与 Streamlit AppTest |
 
 ## 快速开始
 
-> 开发机已预先创建 `.venv`。从全新环境开始时先执行 `python -m venv .venv`，
-> 再安装依赖：`pip install -e ".[dev,dashboard]"`。国内网络可使用镜像：
-> `pip install -e ".[dev,dashboard]" -i https://mirrors.aliyun.com/pypi/simple/`。
-> Windows 需要 `tzdata`（已列入依赖），否则 DuckDB 无法识别 `Asia/Shanghai`。
+> 建议先创建并激活 Python 3.12 虚拟环境，再安装全部开发、看板与编排可选依赖：
+>
+> ```powershell
+> python -m venv .venv
+> .\.venv\Scripts\Activate.ps1
+> pip install -e ".[dev,dashboard,orchestration]"
+> ```
+>
+> 国内网络可加镜像参数：`-i https://mirrors.aliyun.com/pypi/simple/`。
+> Windows 依赖 `tzdata`（已列入项目核心依赖），用于 DuckDB 正确解析 `Asia/Shanghai` 时区。若 PowerShell 限制 `.ps1` 执行，可直接调用 `.\.venv\Scripts\datapulse.exe` 或 `.\.venv\Scripts\python.exe -m datapulse.cli`。
+
+### 1. 生成数据与运行全链路 / 增量 / 回填
 
 ```powershell
-# 生成 7 天合成电商数据（固定随机种子，可复现）
+# 生成 7 天合成电商数据（固定 seed=42，可复现）
 datapulse generate --out data/raw --days 7 --sessions-per-day 2000 `
   --users 2000 --products 300 --seed 42 --end-date 2026-12-28
 
-# 一键串联运行 ingest → transform → gold → quality（共享 run_id，记录到 ops.pipeline_runs）
+# 默认全量串联：ingest -> transform -> gold -> quality（共享 run_id，失败即停）
 datapulse run
 
-# 增量模式：仅摄取 dt > 水位线的 Landing 分区；无新分区时 transform/gold 也为 no-op，
-# 有新分区时只重算受影响的 Silver 落地分区与 Gold 业务日期窗口
+# 端到端增量模式：仅摄取 dt > 水位线的 Landing 分区，仅重算受影响的 Silver 落地分区
+# 与 Gold 业务日期/队列分区；无新分区时 ingest / transform / gold 均为幂等 no-op
 datapulse run --incremental
 
-# 日期范围回填：重算指定落地日期区间（含端点）的 Bronze 分区，并只刷新下游受影响窗口
+# 日期范围回填：仅替换指定落地日期区间（含端点）的 Bronze 分区并增量刷新下游受影响窗口
 datapulse backfill --start-date 2026-12-22 --end-date 2026-12-24
+```
 
-# 也可按阶段单独执行（同样会向 ops.pipeline_runs 写入单阶段运行记录）
-# Landing → Bronze（容错 JSON 解析，坏行进 parse_errors 不中断批次）
+### 2. 分阶段执行与模式控制
+
+```powershell
+# Landing -> Bronze（支持全量 / --incremental / --start-date & --end-date）
 datapulse ingest
 datapulse ingest --incremental
 datapulse ingest --start-date 2026-12-22 --end-date 2026-12-24
 
-# Bronze → Silver（契约校验、去重、迟到标记、坏行/重复行隔离）
-# 最近一次 ingest 为增量/回填时默认走增量刷新；也可显式 --incremental；--full 强制全量
+# Bronze -> Silver + Quarantine
+# 未显式传参时沿用 ops.stage_modes 中最近一次 ingest 模式；可显式指定 --incremental 或 --full
 datapulse transform
+datapulse transform --incremental
+datapulse transform --full
 
-# Silver → Gold（4 张指标集市表；默认跟随 transform 模式，同样支持 --incremental / --full）
+# Silver -> Gold（默认跟随 transform 模式，同样支持 --incremental / --full）
 datapulse gold
+datapulse gold --incremental
+datapulse gold --full
 
-# 在 Silver + Gold 上复核质量；存在阻断级失败时退出码为 1
+# 独立复核 Silver + Gold 质量契约（存在 error 级失败时退出码为 1）
 datapulse quality
+```
 
+### 3. 运行历史查询、失败重试与 Dagster 本地编排
+
+```powershell
+# 只读查询 ops.pipeline_runs 与 ops.ingest_watermarks（不创建也不修改 DuckDB 文件）
+datapulse runs --limit 5
+datapulse runs --status failed --json
+datapulse runs --run-id <run_id>
+
+# 从失败阶段重试（以新 run_id 执行失败阶段及后续阶段，写入 ops.pipeline_retries 血缘）
+datapulse retry --run-id <failed_run_id>
+# 也可显式从更早阶段重试（不可晚于失败阶段）
+datapulse retry --run-id <failed_run_id> --from-stage transform
+
+# Dagster 1.13 本地 4-op 编排（需安装 .[orchestration]）
+# 三种等价本地入口（共享 run_id 写 ops.pipeline_runs，失败即停）：
+datapulse dagster
+python -m datapulse.orchestration.dagster_job
+dagster dev -f src/datapulse/orchestration/dagster_job.py
+```
+
+> **注意（Dagster 增量边界）**：当前 Dagster 本地编排中只有 `ingest_op` 透传 `settings.incremental`（`datapulse dagster --incremental`），`transform_op` 与 `gold_op` 仍调用默认全量重建。端到端增量路径请使用 `datapulse run --incremental` 或 `datapulse backfill`。
+
+### 4. 启动看板、运行规模基准与本地测试
+
+```powershell
 # 启动 Streamlit 看板（默认 http://localhost:8501）
 datapulse dashboard
 
-# 运行测试与 lint
+# 运行单机规模基准（默认使用系统临时目录并在结束后自动清理；可指定 --workdir）
+python benchmarks/benchmark_pipeline.py `
+  --target-events 100000 --days 30 --users 20000 --products 5000 `
+  --seed 42 --end-date 2026-12-28 --repeats 3
+
+# 运行测试与静态检查
 .\.venv\Scripts\python.exe -m pytest
 .\.venv\Scripts\ruff.exe check .
 ```
 
-各命令的默认参数即 `data/raw`、`data/warehouse`、`data/warehouse.duckdb`、`contracts`、`sql/gold`、`data/reports/quality`。直接运行 `datapulse run`（或依次运行 `datapulse ingest`、`datapulse transform`、`datapulse gold`、`datapulse quality`）后再执行 `datapulse dashboard` 即可完成全流程。`datapulse run` 与 `datapulse backfill` 支持 `--raw`、`--store`、`--db`、`--contracts`、`--gold-sql`、`--reports-dir`、`--sample-limit` 覆盖默认路径。
+所有管道命令均默认使用 `data/raw`、`data/warehouse`、`data/warehouse.duckdb`、`contracts`、`sql/gold`、`data/reports/quality`，并支持通过 `--raw`、`--store`、`--db`、`--contracts`、`--gold-sql`、`--reports-dir`、`--sample-limit` 覆盖。
 
-**增量与回填说明及当前限制**：
-- `ops.ingest_watermarks` 在 `warehouse.duckdb` 中按 `events` 与 `orders` 分别维护 `landing_date`（`dt=`）水位线，重建 `data/warehouse/` 目录不会清除水位线；`--incremental` 下无新分区时为幂等 no-op，不重写 Bronze 与水位线。
-- 日期范围回填（`datapulse ingest --start-date ... --end-date ...` 或 `datapulse backfill`）仅替换指定落地日期区间的 Bronze 分区并按 `(source, landing_date)` 维护 `parse_errors`，保留其他日期分区；回填旧日期不会降低水位线，处理到更晚日期时才会推进。
-- **端到端增量**：通过 `ops.pending_changes` 传递待处理变更。Silver 事实/隔离区按落地日期分区，增量刷新会处理维度变化与订单有效性对事件引用的影响、跨分区重复主键闭包，再只重写脏落地分区；Gold 的 `daily_metrics` / `funnel_daily` / `hourly_metrics` 按受影响业务日期分区重写，`retention_cohort` 因首购队列是全局依赖而每次订单变化完整计算 SQL、但按队列逐行比较后只写变化分区。无新增/回填 Landing 分区时 `datapulse run --incremental` 的 transform/gold 阶段记录 `mode=incremental, noop=true`，状态仍为 `success`，不重写任何 Silver/Gold 文件。详见 [ADR 0002](docs/ADR/0002-incremental-silver-gold.md)。
-- **默认全量仍保留**：`datapulse run`（不带 `--incremental`）仍全量重建 Bronze/Silver/Gold，作为回滚与彻底重建入口；`datapulse backfill` 与 `--incremental` 走增量下游。
-- **诚实边界**：用户/商品维度小表在每次非 no-op ingest 时仍全量刷新；retention 是“全局计算、按队列增量写回”，不是聚合层面的完全增量；增量不做 CDC/冲突更新（最早落地记录胜出）；失败自动重试与 Prefect/Dagster 调度尚未实现。完整边界见 ADR。
+## 一次 7 天参考运行（2026-12-28，seed=42）
 
-看板默认聚焦“首个有订单的日期 → 最后日期”（本次为 2026-12-22 ~ 12-28）；侧栏日期选择器可扩展到 12-19 ~ 12-21（迟到会话归属日）。
-
-### 一次 7 天参考运行（2026-12-28，seed=42）
-
-| 表 | Landing 原始 | Bronze | Silver（合法） | 隔离区 | 其中 |
+| 表 | Landing 原始 | Bronze | Silver（合法） | 隔离区 | 隔离构成 |
 | --- | ---: | ---: | ---: | ---: | --- |
-| events | 39,379 行 | 39,369 条 JSON + 10 条 parse error | 38,905 条（389 条迟到，保留并标记） | 474 条 | 388 重复 + 10 非法 JSON + 76 业务校验失败 |
+| events | 39,379 行 | 39,369 条 JSON + 10 条 parse error | 38,905 条（含 389 条迟到，保留并标记） | 474 条 | 388 重复 + 10 非法 JSON + 76 业务校验失败 |
 | orders | 772 行 | 772 行 | 759 条（676 paid + 83 cancelled） | 13 条 | 7 重复 + 6 业务校验失败 |
 
-Gold 产出：`daily_metrics` 10 行、`funnel_daily` 50 行、`retention_cohort` 28 行、`hourly_metrics` 190 行；全量 GMV 为 ¥389,477.62，支付订单 676 笔。
+- **Gold 产出**：`daily_metrics` 10 行、`funnel_daily` 50 行、`retention_cohort` 28 行、`hourly_metrics` 190 行；全量 GMV **¥389,477.62**、支付订单 **676** 笔。
+- **质量门禁**：**8 张表（4 Silver + 4 Gold）、107 项检查全部 PASS**（报告位于本地 `data/reports/quality/`，不入库）；所有计数可与 `data/raw/_manifest.json` 精确对账。
+- **看板默认窗口**：默认聚焦首个有订单日 `2026-12-22 ~ 12-28`，侧栏可扩展到 `12-19 ~ 12-21` 查看迟到非转化会话。
 
-最终 **8 张表（4 Silver + 4 Gold）、107 个质量检查项全部 PASS**，报告在 `data/reports/quality/`（本地生成，不入库）。可把上述数字与 `data/raw/_manifest.json` 中注入数量对账，测试也做了同样的断言。
+## 单机规模基准摘要（M4 实测）
 
-字段定义、脏数据类型和预期处理见 [docs/DATA_DICTIONARY.md](docs/DATA_DICTIONARY.md)；分层设计、去重与隔离语义见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；指标口径见 [docs/METRICS.md](docs/METRICS.md)。
+使用 `benchmarks/benchmark_pipeline.py`（30 天、20,000 用户、5,000 商品、`seed=42`，全量模式）在单机开发笔记本（i7-14650HX / 15.6 GiB RAM / Windows 11 / DuckDB 2.0.1）上实测三档规模：
 
-## 当前仓库结构
+| 目标规模 | 实际有效事件 | 四阶段管道耗时 | 含生成总耗时 | 峰值 RSS | 工作区磁盘 | 质量门禁 |
+| ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 100k（3 次中位数） | 99,884 | 5.16 s | 6.54 s | 420.9 MiB（最大） | 31.4 MiB | 107/107 PASS |
+| 1M（3 次中位数） | 1,001,187 | 14.02 s | 22.74 s | 814.0 MiB（最大） | 283.7 MiB | 107/107 PASS |
+| **10M（单次）** | **10,005,023** | **115.467 s** | **197.825 s** | **3.39 GiB** | **2.72 GiB** | **107/107 PASS** |
+
+10M 四阶段管道中，`ingest` 占 **61.4%**（70.95 s，Python 逐行 JSON 解析与 Arrow 构表），`transform` 占 **27.0%**（31.20 s，也是 3.39 GiB RSS 峰值来源），`quality` 占 **8.2%**（9.53 s），`gold` 占 **3.3%**（3.80 s）。完整方法论、复现命令、瓶颈分析与向 Spark / Flink 演进建议见 [docs/BENCHMARKS.md](docs/BENCHMARKS.md)，原始 JSON / Markdown 证据见 `benchmarks/results/`。
+
+> 该基准为**单机本地合成数据基准**，不代表生产级大数据压测性能。
+
+## 仓库结构
 
 ```text
 datapulse/
 ├── .github/workflows/
-│   └── ci.yml            # GitHub Actions：ruff check + pytest
-├── src/datapulse/        # Python 包
-│   ├── cli.py            # datapulse 命令入口
-│   ├── config.py         # 路径与运行配置
-│   ├── db.py             # DuckDB 连接、Parquet 视图
-│   ├── generate.py       # 合成数据生成
-│   ├── ingest.py         # 原始层 → Bronze
-│   ├── changes.py        # ops.pending_changes / ops.stage_modes 增量状态
-│   ├── transform.py      # Bronze → Silver + 隔离区（全量 / 按落地日增量）
-│   ├── gold.py           # Silver → Gold 指标集市（全量 / 按业务日或队列增量）
-│   ├── runs.py           # 串联编排与 ops.pipeline_runs 运行元数据
-│   ├── quality/          # 契约模型、SQL 编译、执行引擎、报告
-│   └── dashboard/app.py  # Streamlit 数据驾驶舱
-├── sql/gold/             # 4 个 Gold SQL 模型
-├── contracts/            # 数据质量契约（YAML）与规则说明
-├── tests/                # 单元、端到端、编排元数据、指标对账、看板测试
-├── docs/                 # 章程、路线图、架构、数据字典、指标口径、求职材料、看板截图
-│   └── ADR/              # 设计决策记录（含 0002 端到端增量）
+│   └── ci.yml                       # GitHub Actions：安装 .[dev,dashboard,orchestration]，跑 ruff + pytest
+├── src/datapulse/
+│   ├── cli.py                       # datapulse CLI 命令入口
+│   ├── config.py                    # 默认路径与运行配置
+│   ├── db.py                        # DuckDB 连接与 Parquet 视图注册
+│   ├── generate.py                  # 固定种子的合成电商数据生成器
+│   ├── ingest.py                    # Landing -> Bronze（全量 / 水位线增量 / 日期回填）
+│   ├── changes.py                   # ops.pending_changes 与 ops.stage_modes 变更队列
+│   ├── transform.py                 # Bronze -> Silver + Quarantine（全量 / 落地日增量闭包）
+│   ├── gold.py                      # Silver -> Gold 指标集市（全量 / 业务日或队列增量）
+│   ├── runs.py                      # 四阶段串联编排与 ops.pipeline_runs 运行元数据
+│   ├── history.py                   # datapulse runs 只读历史与水位线查询
+│   ├── retry.py                     # datapulse retry 失败重试与 ops.pipeline_retries 血缘
+│   ├── benchmarking.py              # 规模基准执行器、RSS 采样与汇总逻辑
+│   ├── orchestration/
+│   │   └── dagster_job.py           # Dagster 1.13 本地 4-op 编排定义与执行入口
+│   ├── quality/                     # YAML 契约模型、SQL 编译、执行引擎、JSON/MD 报告
+│   └── dashboard/app.py             # Streamlit 数据驾驶舱
+├── benchmarks/
+│   ├── benchmark_pipeline.py        # 规模基准 CLI 入口脚本
+│   └── results/                     # 100k / 1M / 10M 实测 JSON 与 Markdown 证据
+├── contracts/                       # 8 份 YAML 数据质量契约（4 Silver + 4 Gold）与说明
+├── sql/gold/                        # 4 个独立 Gold SQL 模型
+├── tests/                           # 11 个测试文件、86 个 pytest 用例
+├── docs/
+│   ├── ADR/
+│   │   └── 0002-incremental-silver-gold.md  # 端到端增量架构决策记录
+│   ├── diagrams/architecture.mmd    # 架构图 Mermaid 源码
+│   ├── images/                      # architecture.svg / .png、demo.gif、dashboard.png
+│   ├── ARCHITECTURE.md              # 分层架构、增量、重试、Dagster、基准与边界
+│   ├── BENCHMARKS.md                # 100k / 1M / 10M 实测基准报告
+│   ├── DATA_DICTIONARY.md           # 字段定义、脏数据类型与处理语义
+│   ├── METRICS.md                   # 4 张 Gold 指标表口径与边界
+│   ├── INTERVIEW_GUIDE.md           # 面试介绍稿、高频问答、追问陷阱与代码走读
+│   ├── DEMO_SCRIPT.md               # 5 分钟 / 10 分钟本地现场演示脚本与兜底预案
+│   ├── RESUME_BULLETS.md            # 中英文简历要点与面试自检
+│   ├── PORTFOLIO_CHECKLIST.md       # 作品集展示资产、验证记录与边界清单
+│   ├── ROADMAP.md                   # M0–M5 里程碑规划
+│   └── PROJECT_CHARTER.md           # 项目范围与设计原则
 ├── .streamlit/config.toml
-├── data/                 # 本地数据（不入库，仅保留 .gitkeep）
+├── data/                            # 本地运行数据（不入库，仅保留 .gitkeep）
 ├── pyproject.toml
 └── LICENSE
 ```
 
-## 求职材料
+## 文档索引
 
-面向数据工程 / 数据开发实习与校招的准备材料已整理在 `docs/` 下（仅基于当前已实现功能与本地合成数据事实）：
+| 类别 | 文档 | 说明 |
+| --- | --- | --- |
+| 架构与设计 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 链路总览、分层职责、端到端增量、运行历史/重试、Dagster 本地编排与已知边界 |
+| 架构决策 | [docs/ADR/0002-incremental-silver-gold.md](docs/ADR/0002-incremental-silver-gold.md) | 端到端 Silver/Gold 增量分区、依赖闭包、no-op 与兼容性设计 |
+| 性能基准 | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) | 100k / 1M / 10M 本地单机实测结果、阶段瓶颈分析与 Spark/Flink 演进建议 |
+| 数据与口径 | [docs/DATA_DICTIONARY.md](docs/DATA_DICTIONARY.md) / [docs/METRICS.md](docs/METRICS.md) | 原始/仓层字段定义、脏数据规则与 4 张 Gold 指标统一口径 |
+| 求职与演示 | [docs/INTERVIEW_GUIDE.md](docs/INTERVIEW_GUIDE.md) / [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) / [docs/RESUME_BULLETS.md](docs/RESUME_BULLETS.md) | 面试问答与代码走读、5/10 分钟实操脚本、中英文简历要点 |
+| 作品集与规划 | [docs/PORTFOLIO_CHECKLIST.md](docs/PORTFOLIO_CHECKLIST.md) / [docs/ROADMAP.md](docs/ROADMAP.md) / [docs/PROJECT_CHARTER.md](docs/PROJECT_CHARTER.md) | 作品集资产与验证核对清单、里程碑路线图、项目章程 |
 
-- [docs/INTERVIEW_GUIDE.md](docs/INTERVIEW_GUIDE.md)：30 秒 / 2 分钟介绍稿、18 个高频面试问答、7 个追问陷阱与诚实回答策略、代码走读路径及自检清单
-- [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md)：5 分钟 / 10 分钟本地现场演示脚本、PowerShell 命令、看板讲解要点与故障兜底
-- [docs/RESUME_BULLETS.md](docs/RESUME_BULLETS.md)：项目简介、技术关键词、中英文简历要点（含真实可量化数字）与面试前必讲清的三件事
+## 当前进度与诚实边界
 
-## 当前进度
+### 里程碑进度
 
-- [x] 项目定位、MVP 范围与路线图
-- [x] M0：仓库骨架、Python 环境、Git 初始化
-- [x] M1：数据生成 + Bronze/Silver + 质量校验
-  - [x] 合成数据生成器（事件 / 订单 / 维度表 + 问题数据 + manifest）
-  - [x] Bronze / Silver 转换（容错解析、去重、迟到标记、隔离区）
-  - [x] YAML 数据质量契约引擎与 JSON/Markdown 报告
-- [x] M2：Gold 指标 + 看板
-  - [x] 4 张 Gold 指标表与 48 个 Gold 质量检查
-  - [x] 指标口径文档与与 Silver 对账测试
-  - [x] Streamlit 看板、看板测试与截图
-- [ ] M3：编排、增量、幂等与 CI（进行中）
+- [x] **M0**：仓库骨架、Python 3.12 环境、项目章程与路线图
+- [x] **M1**：固定种子合成数据生成、Bronze / Silver / Quarantine 分层与 YAML 契约引擎
+- [x] **M2**：4 张 Gold 指标集市、指标对账测试、107 项质量检查与 Streamlit 驾驶舱
+- [x] **M3**：编排、增量、幂等、可观测与 CI（全部完成）
   - [x] `ops.pipeline_runs` 运行元数据与 `datapulse run` 串联执行
-  - [x] GitHub Actions CI 工作流（`ruff check .` + `pytest`；已在 GitHub Actions 远端运行通过）
-  - [x] Landing → Bronze 增量摄取与水位线（`ops.ingest_watermarks`）、日期范围回填（`datapulse backfill`）及 `datapulse run --incremental`
-  - [x] 端到端 Silver / Gold 增量刷新（按落地日期/业务日期分区，无变更 no-op；见 ADR 0002）
-  - [ ] 失败重试
-  - [ ] Prefect 或 Dagster 本地编排集成
-- [ ] M4：Spark / 流式扩展与性能基准
-- [ ] M5：演示视频、架构图与面试材料（求职文档已补齐，演示视频与最终打磨待完成）
-  - [x] 面试问答、追问陷阱与代码走读（[docs/INTERVIEW_GUIDE.md](docs/INTERVIEW_GUIDE.md)）
-  - [x] 5 分钟 / 10 分钟演示脚本（[docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md)）
-  - [x] 中英文简历要点与面试自检（[docs/RESUME_BULLETS.md](docs/RESUME_BULLETS.md)）
-  - [ ] 独立架构图、演示视频 / GIF 与最终打磨
+  - [x] Landing → Bronze 增量摄取与水位线（`ops.ingest_watermarks`）、日期回填（`datapulse backfill`）
+  - [x] 端到端 Silver / Gold 分区增量刷新（`ops.pending_changes` / `ops.stage_modes`、无变更 no-op；见 [ADR 0002](docs/ADR/0002-incremental-silver-gold.md)）
+  - [x] 运行历史只读查询（`datapulse runs`）、失败重试与血缘（`datapulse retry` / `ops.pipeline_retries`）与 Dagster 1.13 本地 4-op 编排
+  - [x] GitHub Actions CI 配置（安装 `.[dev,dashboard,orchestration]`，运行 `ruff` + `pytest`）
+- [ ] **M4**：性能基准与分布式 / 流式扩展（单机基准完成，分布式与流式待做）
+  - [x] 100k / 1M / 10M 单机真实规模基准、瓶颈分析与结果归档（[docs/BENCHMARKS.md](docs/BENCHMARKS.md)）
+  - [ ] Spark / Flink / Kafka（Redpanda）流式实现、流批一致性与 1 亿级 / 云端基准
+- [ ] **M5**：作品集交付与求职材料（文档、架构图与 GIF 已完成，录屏与作者验收待完成）
+  - [x] 正式架构图（SVG / 2× PNG / Mermaid）、真实看板 10 帧演示 GIF
+  - [x] 面试指南、演示脚本、中英文简历要点与作品集核对清单
+  - [ ] 带旁白的完整演示录屏与作者本人演练验收
 
-详细计划见 [docs/ROADMAP.md](docs/ROADMAP.md)，项目范围见 [docs/PROJECT_CHARTER.md](docs/PROJECT_CHARTER.md)。
+### 已知边界（明确说明，不夸大）
+
+1. **端到端增量边界**：默认 `datapulse run` 仍全量重建；`retention_cohort` 每次订单变化全局重算 SQL 后按队列逐行对比写回（非聚合级增量）；用户/商品维度小表在非 no-op 时全量刷新；去重仍为“最早落地记录胜出”，不做 CDC / upsert 冲突合并；文件级 staged 替换加失败回滚非跨文件事务。
+2. **Dagster 本地编排边界**：`dagster_job.py` 仅 `ingest_op` 传递 `settings.incremental`，`transform_op` 与 `gold_op` 仍调用默认全量阶段；不提供远程定时调度、告警或容器化部署。
+3. **重试边界**：`datapulse retry` 仅重启失败阶段及下游，跳过阶段不写假成功记录；不自动恢复历史路径参数或原始 ingest 模式（从 `ingest` 重试默认走全量）。
+4. **未实现项**：Prefect 集成、Spark / Flink / Kafka 流式作业、远程调度 / 告警 / 容器部署、CDC / upsert、1 亿级与云端性能/成本基准、带旁白录屏与作者自测；项目全部基于合成数据，不宣称生产级高可用。
 
 ## 许可证
 

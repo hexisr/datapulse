@@ -95,14 +95,39 @@
 - 不建模退款、退货、运费、税费、优惠券核销、多币种；`order_amount_cents` 已扣除订单折扣。
 - MVP 一个订单只包含一个商品，因此 AOV 也近似等于单件成交价。
 - 不建模跨设备/跨账号身份合并，用户即 `user_id`。
-- Gold 表按业务日期/队列分区存储。默认 `datapulse run`（以及 `gold --full`）仍全量重建；`datapulse run --incremental`、`datapulse backfill` 和跟随增量 ingest 的手动 `transform`/`gold` 只刷新受影响窗口，所有指标公式与 SQL 模型不变。
-- 迟到事件按真实 `event_date` 进入受影响集合；回填目标落地日期 D 会刷新由旧/新 Silver 行实际 `event_date` / `order_date` / `paid_date` 决定的业务日期窗口（生成器当前注入 1–3 天迟到，因此可能覆盖 D 之前 1–3 天，但窗口不硬编码）。
-- `retention_cohort` 因首次支付日与最大支付日依赖全量支付订单，只要订单 Silver 分区变化就完整计算 retention SQL，再按 `cohort_date` 逐行比较只重写变化队列；这是“全局计算、按队列增量写回”，不是聚合层完全增量。
-- 无新增/回填 Landing 分区时 transform/gold 为 no-op，不重写任何 Silver/Gold 文件，质量门禁仍执行；空增量和重复回填幂等，不会重复计数。结构与边界见 [ADR 0002](ADR/0002-incremental-silver-gold.md)。
+- 不建模 CDC/upsert 订单状态变更合并：Silver 去重仍按 `(landing_date, source_file, line_no)` 最早落地胜出；跨午夜会话未单独切分。
 
-## 7. 质量与对账
+## 7. 分区存储与增量刷新语义
+
+端到端增量刷新设计详见 [ADR 0002](ADR/0002-incremental-silver-gold.md)，所有指标公式与 `sql/gold/*.sql` 模型均为唯一口径来源，增量模式不维护第二套指标 SQL：
+
+- **分区路径与旧布局兼容**：
+  - Silver 事实表与隔离区按 `landing_date` 分区存储（`silver/{events,orders}/YYYY-MM-DD/part-00000.parquet`、`silver/quarantine/{events,orders}/YYYY-MM-DD/part-00000.parquet`），维度小表（`users.parquet`、`products.parquet`）全量刷新。
+  - Gold 日期集市按业务 `date` 分区存储（`gold/{daily_metrics,funnel_daily,hourly_metrics}/YYYY-MM-DD/part-00000.parquet`），`gold.retention_cohort` 按 `cohort_date` 分区存储（`gold/retention_cohort/YYYY-MM-DD/part-00000.parquet`）。各分区目录保留空 `_empty/part-00000.parquet` 哨兵文件避免空结果视图报错。
+  - 旧版本单文件布局（如 `silver/events.parquet`、`gold/daily_metrics.parquet`）仍可只读兼容；首次增量写入遇到旧布局时，自动回退一次全量重建并升级到分区布局。
+- **默认全量与 `ops.stage_modes` 模式跟随**：
+  - 默认 `datapulse run`（以及 `datapulse transform --full`、`datapulse gold --full`）始终执行全量重建。
+  - `datapulse run --incremental` 与 `datapulse backfill` 串联触发端到端增量刷新（`ingest → transform → gold`）。
+  - 手动执行 `datapulse transform` / `datapulse gold` 支持 `--incremental` 与 `--full`（互斥）；不传参时通过 `ops.stage_modes` 沿用上游最近一次成功模式——`transform` 跟随最近一次成功 `ingest` 模式（`incremental`/`backfill` 走增量，`full` 走全量），`gold` 跟随最近一次成功 `transform` 模式（`incremental` 走增量，从而间接跟随最近 `ingest` 模式）。
+  - 注意：`datapulse dagster` 的 `--incremental` 仅传递给 `ingest_op`，`transform_op` 与 `gold_op` 仍调用默认全量阶段函数。
+- **受影响日期窗口与迟到传播**：
+  - `ingest` 将新增/回填的落地日期写入 `ops.pending_changes`（全量写 `*`）；`transform` 消费后按落地日期分区刷新脏 Silver（处理维度/订单引用依赖与跨分区重复键闭包），再取旧/新 Silver 行的真实业务日期写入 `ops.pending_changes` 供 `gold` 消费：
+    - `daily_metrics`：`event_date ∪ order_date ∪ paid_date`
+    - `funnel_daily`：`event_date`
+    - `hourly_metrics`：`event_date ∪ paid_date`
+  - 迟到事件按真实 `event_date` 进入受影响集合；回填落地日期 D 时刷新由旧/新 Silver 行实际 `event_date` / `order_date` / `paid_date` 决定的业务日期窗口（生成器当前对非转化会话注入 1–3 天迟到，因此常覆盖 D 之前 1–3 天，但窗口不硬编码）。
+  - 上述 3 张日期集市在增量模式下向 `sql/gold/*.sql` 的 `FROM silver.events` / `FROM silver.orders` 注入日期谓词并只重写受影响日期分区；若某日期不再有行则删除旧分区文件。
+- **`retention_cohort` 的特殊语义**：
+  - 因首购日（全量 `MIN(paid_date)`）与可观测 D0–D7 上界（全局 `MAX(paid_date)`）具有全局依赖，只要订单 Silver 分区有变化（`pending_changes` 写入 `'*'`），就完整执行 `retention_cohort.sql`，再按 `cohort_date` 与已有分区逐行比较，只重写发生变化的队列分区并删除不再存在的队列文件。这是“全局计算、按队列增量写回”，不是聚合层完全增量。
+- **no-op、回填与幂等性**：
+  - 无新增/回填 Landing 分区时，`transform` 与 `gold` 直接返回 `mode='incremental', noop=True`，不重写任何 Silver/Gold 文件；质量门禁仍执行并生成报告。
+  - 空增量、重复增量与重复回填均幂等，不重复计数，且 4 张 Gold 表的最终内容与同输入全量重建逐行一致。
+
+## 8. 质量与对账
 
 Gold 层有 4 份质量契约（共 48 个检查）：日期/阶段非空、日期×阶段/日期×小时/队列×偏移唯一、比率在 0–1、金额与数量非负、漏斗阶段顺序覆盖、D0 留存等于队列人数、留存人数不超过队列人数、支付订单与 GMV 同步出现等。加上 4 张 Silver 表共 **107 个检查**。
+
+在 7 天合成参考运行（`seed=42`, `--end-date 2026-12-28`）下，Gold 4 张表参考行数为 `daily_metrics=10`、`funnel_daily=50`、`retention_cohort=28`、`hourly_metrics=190`，汇总 GMV 为 **¥389,477.62**、支付订单 **676** 笔。
 
 测试额外验证：
 

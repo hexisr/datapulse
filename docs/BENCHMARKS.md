@@ -42,10 +42,10 @@
 - 入口：`benchmarks/benchmark_pipeline.py`（薄封装，直接运行时会把 `src/` 加入 `sys.path`），核心逻辑在 `src/datapulse/benchmarking.py`；不改动 `cli.py` 与既有业务流程。可用 `python -m datapulse.benchmarking` 或直接运行入口脚本。
 - 流程：先用 `datapulse.generate.generate_dataset` 生成数据，再通过 `datapulse.runs` 的 `run_ingest_stage`、`run_transform_stage`、`run_gold_stage`、`run_quality_stage` 依次执行 ingest → transform → gold → quality。这四个阶段函数正是 `datapulse run` 调用的同一套阶段执行器，四阶段共享同一个 `run_id` 并写入 `ops.pipeline_runs`（每次运行的 `ops_pipeline_runs_for_run_id=4`）。基准不启动 CLI 子进程，因此**不包含** Python 解释器冷启动、Typer/Rich CLI 解析与 shell 进程开销，也不包含调度器开销。
 - 计时：每阶段外层用 `time.perf_counter_ns()` 测墙钟耗时，精确到毫秒；`duration_ms_recorded` 是阶段结果里 `ops.pipeline_runs` 记录的同阶段耗时（只计阶段动作本身，不计元数据落库）。表格使用外层墙钟值；它包含阶段元数据写入 `ops.pipeline_runs` 的很小开销。`pipeline_duration_ms` 是四个阶段外层耗时之和；总耗时从一次运行的生成开始计入，包含 generate、四阶段管道以及少量大小统计开销，不含清理临时目录的时间。
-- 运行模式：全量 ingest；当前版本 Silver、Gold 仍在每次 transform/gold 时全量重建（与项目当前实现一致），quality 执行全部 8 张表/107 项检查。`sample_limit` 使用默认值 5。
+- 运行模式：本基准使用全量模式（默认 `datapulse run` 路径，在合并前的全量阶段执行器上完成），ingest、transform、gold 均走全量重建，quality 执行全部 8 张表/107 项检查，`sample_limit` 使用默认值 5。当前代码已支持端到端 Silver/Gold 增量刷新（见 [ADR 0002](ADR/0002-incremental-silver-gold.md)），但本次未单独基准增量路径；本报告数字只代表全量重建路径。
 - 内存：用 psutil 在后台线程每 50 ms 采样当前 Python 进程的 RSS（工作集），每阶段结束时取该阶段内采样峰值。它包含同进程内 DuckDB 与 PyArrow 的内存；阶段峰值包含之前阶段尚未归还给操作系统的内存，所以**不能简单相加**，也是近似值。总体峰值取整次运行中的最大值。
 - 大小：磁盘大小是运行目录内实际文件字节数之和；Parquet 由现有管道以 ZSTD 压缩写入。`workspace_total_bytes` 是管道结束后 `raw + warehouse(Parquet) + warehouse.duckdb + reports` 的实际占用，不含运行中临时暂存目录（这些目录在成功提交后已被移动/清理）。各阶段后的大小记录在 JSON 的 `sizes_after` 中。
-- 临时目录：脚本默认在系统临时目录下用 `tempfile.mkdtemp` 为每次重复创建独立目录；本次运行显式使用 `--workdir .tmp\bench`（它位于 worktree 内、被 `.gitignore` 忽略），结束后删除。没有写入主仓库的 `data/`。预检按 400 B/目标事件（最小 64 MiB）估算所需空间并检查可用磁盘；1000 万规模预估约 4.0 GB，实测工作区 2.92 GB。
+- 临时目录：脚本默认在系统临时目录下用 `tempfile.mkdtemp` 为每次重复创建独立目录；本次运行显式使用 `--workdir .tmp\bench`（位于仓库根目录下、被 `.gitignore` 忽略），结束后删除。没有写入主仓库的 `data/`。预检按 400 B/目标事件（最小 64 MiB）估算所需空间并检查可用磁盘；1000 万规模预估约 4.0 GB，实测工作区 2.92 GB。
 - 可复现性：固定 `seed=42`、固定日期范围与脏数据比例；同参数下 manifest 的计数可复现。生成时间戳、临时目录随机名与运行时耗时当然不可复现，它们会记录在结果 JSON 中。
 
 ### 2.3 数据生成参数与实际规模
@@ -77,11 +77,11 @@
 
 ### 2.4 复现命令
 
-在 worktree 根目录、使用共享 venv（并让 `PYTHONPATH` 指向当前 worktree 的 `src`）：
+前提：已在仓库根目录建好 `.venv` 并安装项目依赖（及用于内存采样的 `psutil`）。在仓库根目录执行以下相对命令（将 `PYTHONPATH` 指向 `.\src`）：
 
 ```powershell
-$env:PYTHONPATH = "E:\Documents\deepseek-harness\default-workspace\datapulse-worktrees\m4\src"
-$python = "E:\Documents\deepseek-harness\default-workspace\datapulse\.venv\Scripts\python.exe"
+$env:PYTHONPATH = ".\src"
+$python = ".\.venv\Scripts\python.exe"
 
 # 10 万与 100 万：3 次重复，取中位数与范围
 & $python benchmarks/benchmark_pipeline.py `
@@ -194,7 +194,7 @@ $python = "E:\Documents\deepseek-harness\default-workspace\datapulse\.venv\Scrip
 
 **JSONL 逐行解析与 Python→PyArrow→Parquet 写入（ingest）是管道中最大的固定瓶颈。** 1000 万规模下 ingest 需要 70.95 s，处理约 1,012.5 万条原始事件行，折合约 14.3 万行/秒（包含 `json.loads`、dict 构造、按天 `pa.Table.from_pylist`、ZSTD 压缩写入 Parquet 以及视图注册）。当前实现对每个 Landing 日把整日事件读入 Python `list[dict]`，再一次性构建 Arrow 表并写一个 Parquet 文件，因此单阶段内存峰值只有约 600 MiB（30 天分摊后每天约 33.75 万事件），但 CPU 主要消耗在 Python 逐行解析和类型/元数据构造上，吞吐难以随 CPU 核数伸缩（基准是单进程）。100 万到 1000 万 ingest 增长 9.27 倍，基本线性。这是最值得优先优化的环节：可用 `pyarrow.json.read_json`/DuckDB `read_json`/Spark 原生 JSON 解析替代逐行 Python 解析，或改为流式批次摄取；这些会改变核心实现，本次基准未修改业务流程。
 
-**transform 是第二瓶颈，也是内存峰值来源。** 31.20 s 处理 10,005,023 条 Silver 事件（约 32.1 万事件/秒），但峰值 RSS 3.39 GiB，且随数据量增长 4.27 倍（100 万 814 MiB → 1000 万 3,474 MiB），低于时间的线性增长。原因在 SQL：先按契约表达式给每行打标，再用 `ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY landing_date, source_file, line_no)` 对全量事件做窗口去重，并把非法行、重复行、解析失败行 UNION 成隔离区。窗口排序/哈希与多份中间列放大内存；Silver/Gold 目前仍是全量重建（M3 的已知边界），没有按 `dt=` 分区增量处理。10 倍数据时 transform 增长 7.47 倍，说明 DuckDB 的扫描/聚合有较好的摊销，但单机内存会成为 1 亿条以上规模的上限。可行优化：按 landing_date 分区依次处理并合并（降低窗口工作集）、在契约打分前裁剪列/提前过滤、用 `QUALIFY`/增量 MERGE 写入，或迁移到 Spark/Flink 的分布式/状态化去重。
+**transform 是第二瓶颈，也是内存峰值来源。** 31.20 s 处理 10,005,023 条 Silver 事件（约 32.1 万事件/秒），但峰值 RSS 3.39 GiB，且随数据量增长 4.27 倍（100 万 814 MiB → 1000 万 3,474 MiB），低于时间的线性增长。原因在 SQL：先按契约表达式给每行打标，再用 `ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY landing_date, source_file, line_no)` 对全量事件做窗口去重，并把非法行、重复行、解析失败行 UNION 成隔离区。窗口排序/哈希与多份中间列放大内存；本基准使用全量模式（默认 `datapulse run` 路径）；当前代码已支持按落地日期/业务日期分区的端到端增量刷新（见 [ADR 0002](ADR/0002-incremental-silver-gold.md)），但本次未单独基准增量路径，此处数字只代表全量重建路径。10 倍数据时 transform 增长 7.47 倍，说明 DuckDB 的扫描/聚合有较好的摊销，但单机内存会成为全量路径下 1 亿条以上规模的上限。可行优化：对增量分区路径单独基准验证、在全量路径按落地日期分批物化并合并（降低窗口工作集）、在契约打分前裁剪列/提前过滤，或迁移到 Spark/Flink 的分布式/状态化去重。
 
 **gold 聚合成本最低。** 3.80 s 扫描 Silver 事件与订单并产出 4 张表共 1,166 行；10 倍数据只增长 5.15 倍，因为主要成本是扫描与按 `(event_date, session_id)`/`(date, hour)` 分组，输出规模很小且 DuckDB 列式扫描、聚合效率高。它占管道 3.3%，不是瓶颈。
 
@@ -231,13 +231,13 @@ $python = "E:\Documents\deepseek-harness\default-workspace\datapulse\.venv\Scrip
 | Bronze → Silver 校验/去重 | DuckDB SQL：TRY_CAST、契约打分、`ROW_NUMBER` 去重、隔离 | Spark SQL/DataFrame 做类型转换、规则表达式与窗口去重；用 Delta Lake/Iceberg `MERGE` 实现幂等 upsert；隔离区单独写表 | KeyedProcessFunction 以 `event_id`/`order_id` 为 key 做去重，状态 TTL + checkpoint；迟到事件用 watermark/allowed lateness；数据质量失败走 side output |
 | Gold 指标 | DuckDB SQL 读取 Silver 聚合 | Spark SQL 批处理或 Structured Streaming 聚合，结果写入 Delta/Iceberg 表；按事件日期/支付日期分区 | Flink Table/SQL 窗口聚合（事件时间），输出幂等到 OLAP/湖表；会话漏斗需会话窗口或按 session 状态聚合 |
 | 质量门禁 | 自研 YAML 契约 + DuckDB 检查；107 项 | Deequ/Great Expectations/自研 Spark DataFrame 规则；质量结果作为作业失败条件 | Flink 指标/侧输出 + 外部质量服务；把关键规则下推到流式校验 |
-| 编排与存储 | 本机 DuckDB + Parquet + Python CLI | Docker Compose + Spark + MinIO/S3/本地对象存储 + Airflow/Prefect；分区裁剪与文件合并 | Redpanda/Kafka + Flink + 对象存储/湖表；checkpoint/Savepoint 与监控告警 |
-| 研发验证 | 本基准（单机、全量重建） | 用同一份 10 万/100 万/1000 万数据对比 Spark 本地模式耗时/内存/磁盘；再扩展到多节点 | 对比流批一致性（一数两算）、端到端延迟、故障恢复 |
+| 编排与存储 | 本机 DuckDB + Parquet + Python CLI + Dagster 1.13 本地 4-op 编排（无远程调度/告警/容器） | Docker Compose + Spark + MinIO/S3/本地对象存储 + Airflow/Dagster；分区裁剪与文件合并 | Redpanda/Kafka + Flink + 对象存储/湖表；checkpoint/Savepoint 与监控告警 |
+| 研发验证 | 本基准（单机、全量重建路径；增量路径未单独基准） | 用同一份 10 万/100 万/1000 万数据对比 Spark 本地模式耗时/内存/磁盘；再扩展到多节点 | 对比流批一致性（一数两算）、端到端延迟、故障恢复 |
 
 建议的演进顺序（与本项目 M4 路线一致）：
 
 1. **先解决 ingest 的 Python 逐行瓶颈**：在单机内先用 DuckDB `read_json` 或 PyArrow JSON reader 做对照实验，量化 JSONL 解析/写入的加速；这一步不需要引入分布式组件。
-2. **引入 Parquet 分区/增量处理**：Silver/Gold 按 landing/event date 分区或增量 MERGE，避免全量重建时 transform 的内存峰值随历史总量增长；保留隔离区与迟到语义。
+2. **量化单机增量路径并向湖表 MERGE 演进**：当前单机代码已通过 [ADR 0002](ADR/0002-incremental-silver-gold.md) 实现 Silver 按落地日分区、Gold 按业务日/队列分区的端到端增量刷新（本次未单独基准），下一步可先量化增量与回填路径在日常小批更新下的耗时/内存收益，再在分布式阶段引入 Delta Lake/Iceberg 增量 `MERGE`，保留隔离区与迟到语义。
 3. **容器化 + 流式演示**：Docker Compose 启动 Redpanda/Kafka 与 Spark 或 Flink，使用生成器持续发送数据；用同一份源数据跑批与流两条路径，对比 Gold 指标一致性、端到端延迟和恢复时间。
 4. **只在有数据支撑时上分布式**：当前 1000 万在本机 15.6 GiB 内存、4 GiB 可用磁盘、约 3.3 分钟内完成；只有目标规模、并发或 SLA 超过单机边界（例如 1 亿+、多租户、低延迟流式）时，Spark/Flink 的运维成本才值得付出。不要把本次本地基准包装成“生产大数据实战”。
 
@@ -247,7 +247,7 @@ $python = "E:\Documents\deepseek-harness\default-workspace\datapulse\.venv\Scrip
 2. **单机、本地、无并发**：单台 Windows 11 笔记本、本地 NTFS 卷、单进程 Python + 内嵌 DuckDB；未测多节点、对象存储、网络文件系统、并发写入、故障注入、冷启动/缓存清空、CPU 利用率或 I/O 计数。机器上可能有其他进程共享资源，尤其 10 万/100 万早期单次数据出现波动，因此对它们做了 3 次重复；1000 万只做了一次。
 3. **内存是采样近似**：psutil 每 50 ms 采样进程 RSS，可能漏掉极短的尖峰；RSS 包含 DuckDB/PyArrow 与 Python 分配器已保留的内存，阶段间不独立；没有记录 swap、磁盘溢出或独立子进程内存。
 4. **计时口径**：基准在现有 Python 进程内调用与 `datapulse run` 相同的阶段执行器，因此不含 CLI 进程启动与调度器开销，但包含阶段元数据写入；没有单独测 `datapulse run` 子进程总耗时。所有数字是墙钟时间，不是 CPU time。
-5. **没有做的优化/对比**：没有做 Parquet 分区布局对比实验（本轮沿用按 `dt=` 分区的 30 个 Landing/Bronze 分区），没有做 10 万/100 万/1000 万的多种子、多轮统计显著性分析，没有做 1 亿规模、没有做 Spark/Flink 流式实现、没有做流批一致性或延迟指标、没有做成本（美元）实测。M4 的 Docker、Kafka/Redpanda、PySpark/Flink 与流式一致性校验仍是未完成项。
+5. **没有做的优化/对比**：本次基准只测了全量重建路径，没有对当前代码已实现的端到端增量路径（[ADR 0002](ADR/0002-incremental-silver-gold.md)）单独基准；没有做 Parquet 分区布局对比实验（本轮沿用按 `dt=` 分区的 30 个 Landing/Bronze 分区），没有做 10 万/100 万/1000 万的多种子、多轮统计显著性分析，没有做 1 亿规模、没有做 Spark/Flink 流式实现、没有做流批一致性或延迟指标、没有做成本（美元）实测。M4 的 Docker、Kafka/Redpanda、PySpark/Flink 与流式一致性校验仍是未完成项。
 6. **质量门禁范围**：107 项质量检查全部 PASS 只说明当前 YAML 契约覆盖的规则在本次合成数据上通过，不等于生产数据质量或系统正确性的完整保证。
 7. **可复现性限制**：seed 固定使数据计数可复现，但耗时/内存受硬件、后台负载、文件缓存、DuckDB 版本与电源状态影响；在不同机器或版本上复现会得到不同数字。结果 JSON 中的 `command`、`environment`、`parameters`、`dataset` 与每阶段明细可用于核对。
 
@@ -260,10 +260,11 @@ $python = "E:\Documents\deepseek-harness\default-workspace\datapulse\.venv\Scrip
   - [`benchmarks/results/scale-100k.json`](../benchmarks/results/scale-100k.json) / [`scale-100k.md`](../benchmarks/results/scale-100k.md)（3 次重复）
   - [`benchmarks/results/scale-1m.json`](../benchmarks/results/scale-1m.json) / [`scale-1m.md`](../benchmarks/results/scale-1m.md)（3 次重复）
   - [`benchmarks/results/scale-10m.json`](../benchmarks/results/scale-10m.json) / [`scale-10m.md`](../benchmarks/results/scale-10m.md)（单次运行，完整成功）
-- 本地全量测试与 lint 通过；既有测试断言未做任何修改来掩盖回归。临时数据在 `.tmp\bench`（被忽略，运行结束后已删除），没有写入主仓库的 `data/`，也没有改动共享 `.venv`。
+- 端到端增量设计参考：[ADR 0002](ADR/0002-incremental-silver-gold.md)（说明当前增量架构；本次基准未测增量路径）
+- 本地全量测试与 lint 通过；既有测试断言未做任何修改来掩盖回归。临时数据在 `.tmp\bench`（被忽略，运行结束后已删除），没有写入主仓库的 `data/`，也没有改动项目 `.venv`。
 
 ## 8. 已知限制与后续动作
 
-- 若继续提高规模，优先实验：(a) ingest 改用向量化/原生 JSON 解析；(b) transform 按 landing_date 分区或增量处理以降低 3.39 GiB 级别的内存峰值；(c) quality 合并扫描；(d) 生成器复用 raw 或并行生成（仅在需要复测管道时）。
+- 若继续提高规模，优先实验：(a) ingest 改用向量化/原生 JSON 解析；(b) 对当前已实现的端到端增量路径（[ADR 0002](ADR/0002-incremental-silver-gold.md)）单独基准，并评估全量路径下分批物化以降低 3.39 GiB 级别的内存峰值；(c) quality 合并扫描；(d) 生成器复用 raw 或并行生成（仅在需要复测管道时）。
 - 复测建议：在负载稳定的独占环境重新做 3 次以上重复并记录 CPU 利用率/磁盘 I/O；对比 Spark local[*] 与 Flink 本地 mini-cluster 使用同一份 10M 数据的墙钟时间、内存、磁盘与恢复行为。
 - 本报告的结论仅适用于上述机器、版本、合成数据与单机实现；在对外简历/面试中请把它表述为“本地单机 1000 万条合成事件基准”，不要表述为生产级大数据性能。

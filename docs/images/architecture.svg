@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 1024" width="1440" height="1024" role="img" aria-labelledby="arch-title arch-desc" font-family="'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', 'Helvetica Neue', Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 1112" width="1440" height="1112" role="img" aria-labelledby="arch-title arch-desc" font-family="'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', 'Helvetica Neue', Arial, sans-serif">
 <title id="arch-title">DataPulse 数据管道与指标平台架构</title>
-<desc id="arch-desc">Landing 到 Bronze 支持分区级增量与日期回填；Silver 与 Gold 每次全量重建；质量门禁独立复核 8 张表；Streamlit 看板只读 Gold 与质量报告；Prefect、Dagster、Spark 等尚未实现。</desc>
+<desc id="arch-desc">Landing 到 Bronze、Silver、Gold 支持端到端分区级增量与日期回填（默认全量，无变更 no-op，retention 全局计算按队列写回，维表全量，非 CDC）；ops schema 记录 pipeline_runs、ingest_watermarks、pending_changes、stage_modes、pipeline_retries；支持 runs 只读查询、retry 失败重试与 Dagster 本地 4-op 编排（仅 ingest 透传 incremental）；已完成 100k/1M/10M 本地单机基准；Prefect、Spark/Flink/Kafka 流式、远程调度/告警/容器、CDC upsert 与 1 亿/云端基准尚未实现。</desc>
 <defs>
 <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbfdff"/><stop offset="1" stop-color="#f3f6fb"/></linearGradient>
 <linearGradient id="topbar" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2563eb"/><stop offset="0.55" stop-color="#7c3aed"/><stop offset="1" stop-color="#f59e0b"/></linearGradient>
@@ -9,253 +9,403 @@
 <marker id="m-blue" viewBox="0 0 10 10" refX="8.2" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#1d4ed8"/></marker>
 <marker id="m-purple" viewBox="0 0 10 10" refX="8.2" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#7c3aed"/></marker>
 <marker id="m-green" viewBox="0 0 10 10" refX="8.2" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#047857"/></marker>
+<marker id="m-indigo" viewBox="0 0 10 10" refX="8.2" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#4f46e5"/></marker>
 </defs>
-<rect x="0" y="0" width="1440" height="1024" rx="0" fill="url(#bg)"/>
+
+<!-- Background & Header -->
+<rect x="0" y="0" width="1440" height="1112" rx="0" fill="url(#bg)"/>
 <rect x="0" y="0" width="1440" height="6" rx="0" fill="url(#topbar)"/>
-<text x="48" y="42" font-size="11.8" fill="#2563eb" font-weight="700" letter-spacing="2.2">DATAPULSE · SYSTEM ARCHITECTURE</text>
-<text x="48" y="82" font-size="34" fill="#0f172a" font-weight="800">DataPulse 数据管道与指标平台架构</text>
-<text x="48" y="108" font-size="14.2" fill="#475569">本地优先 · Python + DuckDB + Parquet + Altair / Streamlit · 全量 / 增量 / 回填的真实边界</text>
-<rect x="1178" y="38" width="214" height="30" rx="15" fill="#ffffff" stroke="#dbe3ee" stroke-width="1"/>
-<text x="1285" y="57.5" font-size="11.2" fill="#334155" text-anchor="middle" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">github.com/hexisr/datapulse</text>
-<text x="1392" y="90" font-size="11.2" fill="#64748b" text-anchor="end">main @ 9878dfb · 2026-12</text>
-<rect x="254" y="118" width="464" height="442" rx="18" fill="#fff7ed" stroke="#fbbf24" stroke-width="1.4" fill-opacity="0.72"/>
-<text x="270" y="142" font-size="13.4" fill="#b45309" font-weight="700">增量 / 回填作用域</text>
-<text x="398" y="142" font-size="11.6" fill="#92400e">仅 Landing → Bronze（分区级）</text>
-<rect x="740" y="118" width="472" height="442" rx="18" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.4" fill-opacity="0.72"/>
-<text x="756" y="142" font-size="13.4" fill="#334155" font-weight="700">全量重建作用域</text>
-<text x="878" y="142" font-size="11.6" fill="#475569">Bronze → Silver → Gold（每次全量）</text>
-<rect x="48" y="158" width="180" height="368" rx="14" fill="#ffffff" stroke="#dbe3ee" stroke-width="1" filter="url(#shadow)"/>
-<path d="M 62 160 H 214" stroke="#64748b" stroke-width="4" stroke-linecap="round" fill="none"/>
-<rect x="62" y="172" width="34.0" height="22" rx="6" fill="#64748b"/>
-<text x="79.0" y="187.5" font-size="10.4" fill="#ffffff" font-weight="800" text-anchor="middle" letter-spacing="0.6">SRC</text>
-<text x="105.0" y="189.5" font-size="17.2" fill="#0f172a" font-weight="700">合成数据源</text>
-<text x="62" y="212" font-size="10.4" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">datapulse generate</text>
-<line x1="62" y1="220" x2="214" y2="220" stroke="#e8edf5" stroke-width="1"/>
-<text x="62" y="246" font-size="12.4" fill="#0f172a" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">events.jsonl</text>
-<text x="62" y="263" font-size="10.9" fill="#64748b">按 dt 分区 · 行为事件</text>
-<text x="62" y="291" font-size="12.4" fill="#0f172a" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">orders.csv</text>
-<text x="62" y="308" font-size="10.9" fill="#64748b">按 dt 分区 · 订单</text>
-<text x="62" y="336" font-size="10.7" fill="#0f172a" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">users.csv · products.csv</text>
-<text x="62" y="353" font-size="10.9" fill="#64748b">维度表（用户 / 商品）</text>
-<text x="62" y="381" font-size="12.2" fill="#0f172a" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">_manifest.json</text>
-<text x="62" y="398" font-size="10.9" fill="#64748b">脏数据注入清单</text>
-<rect x="62" y="420" width="152" height="88" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
-<text x="72" y="442" font-size="11.0" fill="#334155" font-weight="700">固定 seed · 可复现</text>
-<text x="72" y="462" font-size="10.5" fill="#64748b">7 天参考运行</text>
-<text x="72" y="479" font-size="10.4" fill="#64748b">39,379 条事件</text>
-<text x="72" y="496" font-size="10.4" fill="#64748b">772 笔订单</text>
-<rect x="268" y="158" width="178" height="368" rx="14" fill="#ffffff" stroke="#dbe3ee" stroke-width="1" filter="url(#shadow)"/>
-<path d="M 282 160 H 432" stroke="#0d9488" stroke-width="4" stroke-linecap="round" fill="none"/>
-<rect x="282" y="172" width="34.0" height="22" rx="6" fill="#0d9488"/>
-<text x="299.0" y="187.5" font-size="10.4" fill="#ffffff" font-weight="800" text-anchor="middle" letter-spacing="0.6">LND</text>
-<text x="325.0" y="189.5" font-size="18.0" fill="#0f172a" font-weight="700">Landing</text>
-<text x="282" y="212" font-size="10.4" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">data/raw/ · 落地日期分区</text>
-<line x1="282" y1="220" x2="432" y2="220" stroke="#e8edf5" stroke-width="1"/>
-<text x="282" y="246" font-size="10.4" fill="#0f172a" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">events/dt=YYYY-MM-DD/</text>
-<text x="282" y="262" font-size="10.4" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">part-*.jsonl</text>
-<text x="282" y="290" font-size="10.4" fill="#0f172a" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">orders/dt=YYYY-MM-DD/</text>
-<text x="282" y="306" font-size="10.4" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">part-*.csv</text>
-<text x="282" y="334" font-size="11.0" fill="#0f172a" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">users/ · products/</text>
-<text x="282" y="350" font-size="9.6" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">users.csv · products.csv</text>
-<text x="282" y="378" font-size="11.4" fill="#0f172a" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">_manifest.json</text>
-<text x="282" y="394" font-size="10.9" fill="#64748b">生成器注入清单</text>
-<rect x="282" y="420" width="150" height="88" rx="8" fill="#f0fdfa" stroke="#99f6e4" stroke-width="1"/>
-<text x="292" y="442" font-size="11.2" fill="#0f766e" font-weight="700">原始落盘</text>
-<text x="292" y="462" font-size="10.8" fill="#115e59">不解析、不清洗</text>
-<text x="292" y="481" font-size="10.8" fill="#115e59">按落地日期分区</text>
-<rect x="490" y="158" width="214" height="368" rx="14" fill="#ffffff" stroke="#dbe3ee" stroke-width="1" filter="url(#shadow)"/>
-<path d="M 504 160 H 690" stroke="#b45309" stroke-width="4" stroke-linecap="round" fill="none"/>
-<rect x="504" y="172" width="34.0" height="22" rx="6" fill="#b45309"/>
-<text x="521.0" y="187.5" font-size="10.4" fill="#ffffff" font-weight="800" text-anchor="middle" letter-spacing="0.6">BRZ</text>
-<text x="547.0" y="189.5" font-size="18.0" fill="#0f172a" font-weight="700">Bronze</text>
-<text x="504" y="212" font-size="10.4" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">data/warehouse/bronze/</text>
-<line x1="504" y1="220" x2="690" y2="220" stroke="#e8edf5" stroke-width="1"/>
-<text x="504" y="246" font-size="12.6" fill="#0f172a" font-weight="700">events / orders</text>
-<text x="504" y="263" font-size="9.9" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">dt=YYYY-MM-DD/part-*.parquet</text>
-<text x="504" y="291" font-size="12.6" fill="#0f172a" font-weight="700">users · products</text>
-<text x="504" y="308" font-size="10.9" fill="#64748b">维度 Parquet（全量刷新）</text>
-<text x="504" y="336" font-size="11.4" fill="#b45309" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">parse_errors.parquet</text>
-<text x="504" y="353" font-size="10.6" fill="#64748b">非法 JSON / CSV 行 · raw_line</text>
-<text x="504" y="381" font-size="11.0" fill="#334155">保留原始字符串字段，附加</text>
-<text x="504" y="397" font-size="10.0" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">landing_date · source_file</text>
-<text x="504" y="413" font-size="10.0" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">line_no · ingested_at</text>
-<rect x="504" y="436" width="186" height="76" rx="8" fill="#fffbeb" stroke="#fde68a" stroke-width="1"/>
-<text x="514" y="457" font-size="10.5" fill="#78350f">全量：目录级重建</text>
-<text x="514" y="476" font-size="10.2" fill="#78350f">增量：仅处理 dt &gt; 水位线</text>
-<text x="514" y="495" font-size="10.5" fill="#78350f">回填：仅替换日期区间</text>
-<rect x="760" y="158" width="202" height="368" rx="14" fill="#ffffff" stroke="#dbe3ee" stroke-width="1" filter="url(#shadow)"/>
-<path d="M 774 160 H 948" stroke="#1d4ed8" stroke-width="4" stroke-linecap="round" fill="none"/>
-<rect x="774" y="172" width="34.0" height="22" rx="6" fill="#1d4ed8"/>
-<text x="791.0" y="187.5" font-size="10.4" fill="#ffffff" font-weight="800" text-anchor="middle" letter-spacing="0.6">SLV</text>
-<text x="817.0" y="189.5" font-size="18.0" fill="#0f172a" font-weight="700">Silver</text>
-<text x="774" y="212" font-size="10.4" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">data/warehouse/silver/</text>
-<line x1="774" y1="220" x2="948" y2="220" stroke="#e8edf5" stroke-width="1"/>
-<circle cx="768" cy="242" r="3.2" fill="#22c55e"/>
-<text x="777" y="246" font-size="11.2" fill="#166534" font-weight="700">合法数据 · 类型化 Parquet</text>
-<text x="948" y="246" font-size="9.8" fill="#64748b" text-anchor="end" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">views</text>
-<text x="774" y="268" font-size="11.2" fill="#0f172a" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">silver.events</text>
-<text x="774" y="286" font-size="11.2" fill="#0f172a" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">silver.orders</text>
-<text x="774" y="304" font-size="11.2" fill="#0f172a" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">silver.users</text>
-<text x="774" y="322" font-size="11.2" fill="#0f172a" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">silver.products</text>
-<text x="774" y="344" font-size="10.8" fill="#334155">TRY_CAST · 契约逐行打标</text>
-<text x="774" y="362" font-size="10.8" fill="#334155">按主键去重 · 最早落地优先</text>
-<text x="774" y="380" font-size="10.8" fill="#334155">is_late 标记 · 自然日派生</text>
-<line x1="774" y1="398" x2="948" y2="398" stroke="#fecaca" stroke-width="1" stroke-dasharray="4 4"/>
-<circle cx="768" cy="424" r="3.2" fill="#ef4444"/>
-<text x="777" y="428" font-size="11.2" fill="#b91c1c" font-weight="700">Quarantine 隔离区</text>
-<text x="774" y="450" font-size="10.6" fill="#334155">业务校验失败 · 重复行 · 解析失败</text>
-<text x="774" y="468" font-size="10.6" fill="#334155">每条带 reasons 原因列表</text>
-<text x="774" y="486" font-size="10.6" fill="#334155">仅解析失败保留 raw_line</text>
-<text x="774" y="504" font-size="10.6" fill="#64748b">不参与业务指标</text>
-<rect x="1004" y="158" width="194" height="368" rx="14" fill="#ffffff" stroke="#dbe3ee" stroke-width="1" filter="url(#shadow)"/>
-<path d="M 1018 160 H 1184" stroke="#6d28d9" stroke-width="4" stroke-linecap="round" fill="none"/>
-<rect x="1018" y="172" width="34.0" height="22" rx="6" fill="#6d28d9"/>
-<text x="1035.0" y="187.5" font-size="10.4" fill="#ffffff" font-weight="800" text-anchor="middle" letter-spacing="0.6">GLD</text>
-<text x="1061.0" y="189.5" font-size="18.0" fill="#0f172a" font-weight="700">Gold</text>
-<text x="1018" y="212" font-size="10.4" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">data/warehouse/gold/</text>
-<line x1="1018" y1="220" x2="1184" y2="220" stroke="#e8edf5" stroke-width="1"/>
-<text x="1018" y="246" font-size="11.6" fill="#6d28d9" font-weight="700">4 张指标集市表</text>
-<circle cx="1022" cy="266" r="2.6" fill="#8b5cf6"/>
-<text x="1030" y="270" font-size="11.2" fill="#0f172a" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">daily_metrics</text>
-<text x="1030" y="286" font-size="10.5" fill="#64748b">日指标 · 1 行/天</text>
-<circle cx="1022" cy="296" r="2.6" fill="#8b5cf6"/>
-<text x="1030" y="300" font-size="11.2" fill="#0f172a" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">funnel_daily</text>
-<text x="1030" y="316" font-size="10.5" fill="#64748b">会话级严格漏斗 · 5 阶段</text>
-<circle cx="1022" cy="326" r="2.6" fill="#8b5cf6"/>
-<text x="1030" y="330" font-size="11.2" fill="#0f172a" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">retention_cohort</text>
-<text x="1030" y="346" font-size="10.5" fill="#64748b">首购队列 · D0–D7</text>
-<circle cx="1022" cy="356" r="2.6" fill="#8b5cf6"/>
-<text x="1030" y="360" font-size="11.2" fill="#0f172a" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">hourly_metrics</text>
-<text x="1030" y="376" font-size="10.5" fill="#64748b">日期 × 小时（24h）</text>
-<rect x="1018" y="398" width="166" height="94" rx="8" fill="#f5f3ff" stroke="#ddd6fe" stroke-width="1"/>
-<text x="1028" y="420" font-size="10.4" fill="#5b21b6" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">SQL：sql/gold/*.sql</text>
-<text x="1028" y="441" font-size="10.8" fill="#4c1d95">只读 Silver</text>
-<text x="1028" y="459" font-size="10.8" fill="#4c1d95">每次 gold 全量重建</text>
-<text x="1028" y="477" font-size="10.2" fill="#4c1d95">口径时区 Asia/Shanghai</text>
-<rect x="1248" y="158" width="144" height="368" rx="14" fill="#ffffff" stroke="#dbe3ee" stroke-width="1" filter="url(#shadow)"/>
-<path d="M 1262 160 H 1378" stroke="#0369a1" stroke-width="4" stroke-linecap="round" fill="none"/>
-<rect x="1262" y="172" width="34.0" height="22" rx="6" fill="#0369a1"/>
-<text x="1279.0" y="187.5" font-size="10.4" fill="#ffffff" font-weight="800" text-anchor="middle" letter-spacing="0.6">UI</text>
-<text x="1305.0" y="189.5" font-size="18.5" fill="#0f172a" font-weight="700">看板</text>
-<text x="1262" y="212" font-size="10.4" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">Streamlit 驾驶舱</text>
-<line x1="1262" y1="220" x2="1378" y2="220" stroke="#e8edf5" stroke-width="1"/>
-<circle cx="1262" cy="248" r="2.2" fill="#0284c7"/>
-<text x="1270" y="252" font-size="11.6" fill="#334155">KPI · GMV 趋势</text>
-<circle cx="1262" cy="272" r="2.2" fill="#0284c7"/>
-<text x="1270" y="276" font-size="11.6" fill="#334155">会话转化漏斗</text>
-<circle cx="1262" cy="296" r="2.2" fill="#0284c7"/>
-<text x="1270" y="300" font-size="11.6" fill="#334155">首购队列留存</text>
-<circle cx="1262" cy="320" r="2.2" fill="#0284c7"/>
-<text x="1270" y="324" font-size="11.6" fill="#334155">分时流量成交</text>
-<circle cx="1262" cy="344" r="2.2" fill="#0284c7"/>
-<text x="1270" y="348" font-size="11.6" fill="#334155">质量门禁面板</text>
-<circle cx="1262" cy="368" r="2.2" fill="#0284c7"/>
-<text x="1270" y="372" font-size="11.6" fill="#334155">日指标 / CSV 导出</text>
-<rect x="1260" y="400" width="120" height="106" rx="8" fill="#f0f9ff" stroke="#bae6fd" stroke-width="1"/>
-<text x="1270" y="422" font-size="11.2" fill="#075985" font-weight="700">只读来源</text>
-<text x="1270" y="442" font-size="10.4" fill="#0c4a6e" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">gold.*</text>
-<text x="1270" y="460" font-size="10.6" fill="#0c4a6e">+ 质量报告 JSON</text>
-<text x="1270" y="480" font-size="10.4" fill="#0c4a6e">不直接读</text>
-<text x="1270" y="497" font-size="9.3" fill="#0c4a6e" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">Silver / Landing</text>
-<path d="M 228 300 L 262 300" fill="none" stroke="#475569" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-slate)"/>
-<path d="M 446 300 L 484 300" fill="none" stroke="#475569" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-slate)"/>
-<path d="M 704 300 L 754 300" fill="none" stroke="#475569" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-slate)"/>
-<path d="M 962 300 L 1000 300" fill="none" stroke="#475569" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-slate)"/>
-<path d="M 1198 300 L 1244 300" fill="none" stroke="#475569" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-slate)"/>
-<text x="466" y="287" font-size="11.2" fill="#92400e" font-weight="700" text-anchor="middle">ingest</text>
-<text x="729" y="287" font-size="11.0" fill="#1d4ed8" font-weight="700" text-anchor="middle">transform</text>
-<text x="981" y="287" font-size="11.2" fill="#6d28d9" font-weight="700" text-anchor="middle">gold</text>
-<text x="1221" y="287" font-size="11.0" fill="#475569" font-weight="700" text-anchor="middle">只读</text>
-<rect x="48" y="592" width="398" height="216" rx="14" fill="#ffffff" stroke="#dbe3ee" stroke-width="1" filter="url(#shadow)"/>
-<path d="M 62 594 H 432" stroke="#7c3aed" stroke-width="4" stroke-linecap="round" fill="none"/>
-<rect x="62" y="606" width="34.0" height="22" rx="6" fill="#7c3aed"/>
-<text x="79.0" y="621.5" font-size="10.4" fill="#ffffff" font-weight="800" text-anchor="middle" letter-spacing="0.6">OPS</text>
-<text x="105.0" y="623.5" font-size="17.6" fill="#0f172a" font-weight="700">运维元数据</text>
-<text x="62" y="646" font-size="10.4" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">warehouse.duckdb · ops schema · 跨 Parquet 目录重建保留</text>
-<line x1="62" y1="654" x2="432" y2="654" stroke="#e8edf5" stroke-width="1"/>
-<rect x="62" y="662" width="178" height="134" rx="10" fill="#faf5ff" stroke="#e9d5ff" stroke-width="1"/>
-<text x="72" y="681" font-size="11.3" fill="#5b21b6" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">ops.pipeline_runs</text>
-<text x="72" y="700" font-size="9.8" fill="#475569" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">PK (run_id, stage) · status</text>
-<text x="72" y="716" font-size="9.8" fill="#475569" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">UTC 起止 · duration_ms</text>
-<text x="72" y="732" font-size="9.8" fill="#475569" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">summary_json · error</text>
-<text x="72" y="748" font-size="9.8" fill="#475569">ingest / transform / gold /</text>
-<text x="72" y="764" font-size="9.8" fill="#475569">quality 每阶段均写入</text>
-<text x="72" y="780" font-size="9.8" fill="#475569">run / backfill 共享 run_id</text>
-<rect x="250" y="662" width="182" height="134" rx="10" fill="#faf5ff" stroke="#e9d5ff" stroke-width="1"/>
-<text x="260" y="681" font-size="11.3" fill="#5b21b6" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">ops.ingest_watermarks</text>
-<text x="260" y="700" font-size="9.8" fill="#475569">source PK：events / orders</text>
-<text x="260" y="716" font-size="9.8" fill="#475569">watermark_date（dt= 粒度）</text>
-<text x="260" y="732" font-size="9.8" fill="#475569">updated_at（UTC）</text>
-<text x="260" y="748" font-size="9.8" fill="#475569">增量仅处理 dt &gt; 水位线</text>
-<text x="260" y="764" font-size="9.8" fill="#475569">回填不降低水位线</text>
-<text x="260" y="780" font-size="9.8" fill="#475569">无新分区 → 幂等 no-op</text>
-<rect x="490" y="592" width="214" height="216" rx="14" fill="#ffffff" stroke="#dbe3ee" stroke-width="1" filter="url(#shadow)"/>
-<path d="M 504 594 H 690" stroke="#2563eb" stroke-width="4" stroke-linecap="round" fill="none"/>
-<rect x="504" y="606" width="34.0" height="22" rx="6" fill="#2563eb"/>
-<text x="521.0" y="621.5" font-size="10.4" fill="#ffffff" font-weight="800" text-anchor="middle" letter-spacing="0.6">CTR</text>
-<text x="547.0" y="623.5" font-size="17.6" fill="#0f172a" font-weight="700">数据契约</text>
-<text x="504" y="646" font-size="10.4" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">contracts/*.yaml · 8 份</text>
-<line x1="504" y1="654" x2="690" y2="654" stroke="#e8edf5" stroke-width="1"/>
-<text x="504" y="680" font-size="11.6" fill="#334155">4 份 Silver + 4 份 Gold</text>
-<text x="504" y="700" font-size="11.0" fill="#475569">同一来源，两处使用：</text>
-<circle cx="512" cy="726" r="8" fill="#2563eb"/>
-<text x="512" y="730" font-size="9.2" fill="#ffffff" font-weight="700" text-anchor="middle">1</text>
-<text x="527" y="730" font-size="11.0" fill="#334155">transform 逐行打标 / 隔离</text>
-<circle cx="512" cy="752" r="8" fill="#2563eb"/>
-<text x="512" y="756" font-size="9.2" fill="#ffffff" font-weight="700" text-anchor="middle">2</text>
-<text x="527" y="756" font-size="11.0" fill="#334155">quality 独立复核 / 门禁</text>
-<rect x="504" y="772" width="74" height="24" rx="12" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1"/>
-<text x="541" y="788" font-size="10.4" fill="#1d4ed8" font-weight="700" text-anchor="middle">8 张表</text>
-<rect x="586" y="772" width="86" height="24" rx="12" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1"/>
-<text x="629" y="788" font-size="10.4" fill="#1d4ed8" font-weight="700" text-anchor="middle">107 项检查</text>
-<rect x="760" y="592" width="438" height="216" rx="14" fill="#ffffff" stroke="#dbe3ee" stroke-width="1" filter="url(#shadow)"/>
-<path d="M 774 594 H 1184" stroke="#047857" stroke-width="4" stroke-linecap="round" fill="none"/>
-<rect x="774" y="606" width="34.0" height="22" rx="6" fill="#047857"/>
-<text x="791.0" y="621.5" font-size="10.4" fill="#ffffff" font-weight="800" text-anchor="middle" letter-spacing="0.6">QA</text>
-<text x="817.0" y="623.5" font-size="18" fill="#0f172a" font-weight="700">质量门禁</text>
-<text x="774" y="646" font-size="10.4" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">独立复核 Silver + Gold（4 + 4 张表）</text>
-<line x1="774" y1="654" x2="1184" y2="654" stroke="#e8edf5" stroke-width="1"/>
-<rect x="1056" y="604" width="130" height="24" rx="12" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1"/>
-<text x="1121" y="620.5" font-size="9.8" fill="#047857" text-anchor="middle" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">datapulse quality</text>
-<rect x="774" y="660" width="410" height="52" rx="10" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1"/>
-<text x="788" y="692" font-size="20" fill="#047857" font-weight="800">PASS</text>
-<text x="858" y="682" font-size="12.2" fill="#065f46" font-weight="700">8 张表 · 107 项检查</text>
-<text x="858" y="701" font-size="11.0" fill="#047857">0 阻断失败 / 0 告警</text>
-<text x="1176" y="692" font-size="10.0" fill="#64748b" text-anchor="end">7 天参考运行</text>
-<text x="774" y="738" font-size="11.0" fill="#334155">severity=error 失败 → 退出码 1，warn 仅记录</text>
-<text x="774" y="760" font-size="11.0" fill="#334155">quality 失败 → 阶段记为 failed，run 立即停止</text>
-<text x="774" y="782" font-size="11.0" fill="#334155">输出 data/reports/quality/quality_report.json / .md</text>
-<path d="M 861 526 L 861 586" fill="none" stroke="#047857" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-green)"/>
-<path d="M 1101 526 L 1101 586" fill="none" stroke="#047857" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-green)"/>
-<text x="869" y="580" font-size="10.8" fill="#047857" font-weight="700">复核 Silver</text>
-<text x="1109" y="580" font-size="10.8" fill="#047857" font-weight="700">复核 Gold</text>
-<path d="M 704 650 H 731 V 312" fill="none" stroke="#1d4ed8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-blue)" stroke-dasharray="5 4"/>
-<text x="737" y="584" font-size="10.0" fill="#1d4ed8">契约驱动</text>
-<path d="M 704 700 L 756 700" fill="none" stroke="#1d4ed8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-blue)"/>
-<text x="708" y="691" font-size="9.6" fill="#1d4ed8">同一份契约</text>
-<path d="M 430 592 V 574 H 467 V 314" fill="none" stroke="#7c3aed" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-purple)" stroke-dasharray="5 4"/>
-<path d="M 1198 650 H 1224 V 462 H 1244" fill="none" stroke="#475569" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-slate)"/>
-<rect x="1198" y="547" width="56" height="20" rx="10" fill="#f5f8fc"/>
-<text x="1226" y="561" font-size="9.8" fill="#475569" text-anchor="middle">质量报告</text>
-<text x="48" y="850" font-size="13.2" fill="#0f172a" font-weight="700">范围与口径（与 main @ 9878dfb 实现一致）</text>
-<text x="48" y="876" font-size="11.8" fill="#475569">• 增量仅处理 Landing 中 dt &gt; 水位线的分区，无新分区为幂等 no-op；回填替换 [start, end] 的 Bronze 分区且水位线只进不退。</text>
-<text x="48" y="900" font-size="11.8" fill="#475569">• datapulse run / backfill 串联四阶段（共享 run_id，失败即停）；增量 / 回填后 Silver 与 Gold 仍从 Bronze 全量重建。</text>
-<text x="48" y="924" font-size="11.8" fill="#475569">• quality 用同一套 YAML 契约独立复核 8 张表；error 级失败使退出码为 1，串联运行记为 failed 并停止后续阶段。</text>
-<rect x="880" y="828" width="512" height="110" rx="14" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="5 4"/>
-<rect x="896" y="840" width="192" height="22" rx="11" fill="#e2e8f0"/>
-<text x="992" y="855" font-size="10.2" fill="#475569" font-weight="700" text-anchor="middle" letter-spacing="0.6">ROADMAP · 尚未实现</text>
-<text x="896" y="884" font-size="11.8" fill="#64748b">下游（Silver / Gold）增量存储 · 失败重试</text>
-<text x="896" y="906" font-size="11.8" fill="#64748b">Prefect / Dagster 本地调度 · 告警通知 · 容器部署</text>
-<text x="896" y="928" font-size="11.8" fill="#64748b">Spark / Flink 流式扩展与千万级性能基准（M4）</text>
-<rect x="48" y="958" width="1344" height="46" rx="12" fill="#ffffff" stroke="#dbe3ee" stroke-width="1"/>
-<path d="M 70 981 L 98 981" fill="none" stroke="#475569" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-slate)"/>
-<text x="108" y="985" font-size="11.4" fill="#475569">数据 / 控制流</text>
-<path d="M 246 981 L 274 981" fill="none" stroke="#7c3aed" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-purple)" stroke-dasharray="5 4"/>
-<text x="284" y="985" font-size="11.4" fill="#475569">运行元数据 / 水位线写入</text>
-<rect x="478" y="972" width="24" height="16" rx="4" fill="#fff7ed" stroke="#fbbf24" stroke-width="1.2"/>
-<text x="510" y="985" font-size="11.4" fill="#475569">增量 / 回填作用域（仅 Landing → Bronze）</text>
-<rect x="806" y="972" width="24" height="16" rx="4" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.2"/>
-<text x="838" y="985" font-size="11.4" fill="#475569">下游全量重建（Bronze → Silver → Gold）</text>
-<rect x="1110" y="972" width="24" height="16" rx="4" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="3 2"/>
-<text x="1142" y="985" font-size="11.4" fill="#475569">Roadmap（未实现）</text>
+<text x="44" y="40" font-size="11.6" fill="#2563eb" font-weight="700" letter-spacing="2.2">DATAPULSE · SYSTEM ARCHITECTURE</text>
+<text x="44" y="78" font-size="33" fill="#0f172a" font-weight="800">DataPulse 数据管道与指标平台架构</text>
+<text x="44" y="103" font-size="13.6" fill="#475569">本地优先 · Python + DuckDB + Parquet + Dagster / Streamlit · 端到端增量、回填、重试与单机千万级基准</text>
+<rect x="1182" y="34" width="214" height="30" rx="15" fill="#ffffff" stroke="#dbe3ee" stroke-width="1"/>
+<text x="1289" y="53.5" font-size="11.2" fill="#334155" text-anchor="middle" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">github.com/hexisr/datapulse</text>
+<text x="1396" y="86" font-size="11.0" fill="#64748b" text-anchor="end">M0–M3 完成 · M4 单机基准 · 85 tests · 2026-12</text>
+
+<!-- Unified End-to-End Incremental / Backfill Scope Zone -->
+<rect x="244" y="116" width="964" height="416" rx="18" fill="#fff7ed" stroke="#f59e0b" stroke-width="1.4" fill-opacity="0.62"/>
+<text x="260" y="140" font-size="13.2" fill="#b45309" font-weight="700">端到端增量 / 回填作用域（Landing → Bronze → Silver → Gold）</text>
+<rect x="706" y="124" width="488" height="22" rx="11" fill="#ffffff" stroke="#fde68a" stroke-width="1"/>
+<text x="950" y="139" font-size="10.4" fill="#92400e" text-anchor="middle">默认 datapulse run 仍全量 · --incremental / backfill 走分区增量（无变更 no-op）· 非 CDC</text>
+
+<!-- Card 1: SRC -->
+<rect x="44" y="156" width="178" height="364" rx="14" fill="#ffffff" stroke="#dbe3ee" stroke-width="1" filter="url(#shadow)"/>
+<path d="M 58 158 H 208" stroke="#64748b" stroke-width="4" stroke-linecap="round" fill="none"/>
+<rect x="58" y="170" width="34" height="22" rx="6" fill="#64748b"/>
+<text x="75" y="185.5" font-size="10.4" fill="#ffffff" font-weight="800" text-anchor="middle" letter-spacing="0.6">SRC</text>
+<text x="100" y="187.5" font-size="17" fill="#0f172a" font-weight="700">合成数据源</text>
+<text x="58" y="209" font-size="10.2" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">datapulse generate</text>
+<line x1="58" y1="217" x2="208" y2="217" stroke="#e8edf5" stroke-width="1"/>
+<text x="58" y="239" font-size="11.8" fill="#0f172a" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">events.jsonl</text>
+<text x="58" y="255" font-size="10.6" fill="#64748b">按 dt 分区 · 行为事件</text>
+<text x="58" y="280" font-size="11.8" fill="#0f172a" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">orders.csv</text>
+<text x="58" y="296" font-size="10.6" fill="#64748b">按 dt 分区 · 订单支付</text>
+<text x="58" y="321" font-size="10.0" fill="#0f172a" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">users.csv · products.csv</text>
+<text x="58" y="337" font-size="10.6" fill="#64748b">维度表（用户 / 商品）</text>
+<text x="58" y="362" font-size="11.6" fill="#0f172a" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">_manifest.json</text>
+<text x="58" y="378" font-size="10.6" fill="#64748b">脏数据注入清单与对账</text>
+<rect x="58" y="396" width="150" height="110" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+<text x="68" y="416" font-size="10.6" fill="#334155" font-weight="700">7 天参考运行 (seed=42)</text>
+<text x="68" y="435" font-size="9.8" fill="#64748b">事件 39,379 → 38,905+474</text>
+<text x="68" y="452" font-size="9.8" fill="#64748b">订单 772 → 759+13</text>
+<text x="68" y="469" font-size="9.8" fill="#64748b">GMV ¥389,477.62 · 676单</text>
+<text x="68" y="486" font-size="9.8" fill="#64748b">Gold 10 / 50 / 28 / 190 行</text>
+
+<!-- Card 2: LND -->
+<rect x="258" y="156" width="174" height="364" rx="14" fill="#ffffff" stroke="#dbe3ee" stroke-width="1" filter="url(#shadow)"/>
+<path d="M 272 158 H 418" stroke="#0d9488" stroke-width="4" stroke-linecap="round" fill="none"/>
+<rect x="272" y="170" width="34" height="22" rx="6" fill="#0d9488"/>
+<text x="289" y="185.5" font-size="10.4" fill="#ffffff" font-weight="800" text-anchor="middle" letter-spacing="0.6">LND</text>
+<text x="314" y="187.5" font-size="17.5" fill="#0f172a" font-weight="700">Landing</text>
+<text x="272" y="209" font-size="10.0" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">data/raw/ · 落地日期分区</text>
+<line x1="272" y1="217" x2="418" y2="217" stroke="#e8edf5" stroke-width="1"/>
+<text x="272" y="241" font-size="10.0" fill="#0f172a" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">events/dt=YYYY-MM-DD/</text>
+<text x="272" y="257" font-size="10.0" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">part-*.jsonl</text>
+<text x="272" y="283" font-size="10.0" fill="#0f172a" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">orders/dt=YYYY-MM-DD/</text>
+<text x="272" y="299" font-size="10.0" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">part-*.csv</text>
+<text x="272" y="325" font-size="10.6" fill="#0f172a" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">users/ · products/</text>
+<text x="272" y="341" font-size="9.4" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">users.csv · products.csv</text>
+<text x="272" y="367" font-size="11.0" fill="#0f172a" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">_manifest.json</text>
+<text x="272" y="383" font-size="10.5" fill="#64748b">生成器注入清单</text>
+<rect x="272" y="408" width="146" height="98" rx="8" fill="#f0fdfa" stroke="#99f6e4" stroke-width="1"/>
+<text x="282" y="429" font-size="11.0" fill="#0f766e" font-weight="700">原始落盘</text>
+<text x="282" y="449" font-size="10.4" fill="#115e59">不解析、不清洗</text>
+<text x="282" y="468" font-size="10.4" fill="#115e59">按 dt 落地日期分区</text>
+<text x="282" y="487" font-size="10.4" fill="#115e59">支持按日增量 / 回填</text>
+
+<!-- Card 3: BRZ -->
+<rect x="476" y="156" width="208" height="364" rx="14" fill="#ffffff" stroke="#dbe3ee" stroke-width="1" filter="url(#shadow)"/>
+<path d="M 490 158 H 670" stroke="#b45309" stroke-width="4" stroke-linecap="round" fill="none"/>
+<rect x="490" y="170" width="34" height="22" rx="6" fill="#b45309"/>
+<text x="507" y="185.5" font-size="10.4" fill="#ffffff" font-weight="800" text-anchor="middle" letter-spacing="0.6">BRZ</text>
+<text x="532" y="187.5" font-size="17.5" fill="#0f172a" font-weight="700">Bronze</text>
+<text x="490" y="209" font-size="10.0" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">data/warehouse/bronze/</text>
+<line x1="490" y1="217" x2="670" y2="217" stroke="#e8edf5" stroke-width="1"/>
+<text x="490" y="239" font-size="12.2" fill="#0f172a" font-weight="700">events / orders</text>
+<text x="490" y="255" font-size="9.5" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">dt=YYYY-MM-DD/part-*.parquet</text>
+<text x="490" y="280" font-size="12.2" fill="#0f172a" font-weight="700">users · products</text>
+<text x="490" y="296" font-size="10.4" fill="#64748b">维度 Parquet（非 no-op 全量）</text>
+<text x="490" y="321" font-size="11.0" fill="#b45309" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">parse_errors.parquet</text>
+<text x="490" y="337" font-size="10.2" fill="#64748b">非法 JSON/CSV · 按日期替换</text>
+<text x="490" y="362" font-size="10.4" fill="#334155">字符串原样保留，附加元数据：</text>
+<text x="490" y="378" font-size="9.5" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">landing_date · source_file</text>
+<text x="490" y="393" font-size="9.5" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">line_no · ingested_at</text>
+<rect x="490" y="408" width="180" height="98" rx="8" fill="#fffbeb" stroke="#fde68a" stroke-width="1"/>
+<text x="500" y="428" font-size="10.0" fill="#78350f">全量：目录重建，重置水位线</text>
+<text x="500" y="446" font-size="10.0" fill="#78350f">增量：仅 dt &gt; 水位线（无新 no-op）</text>
+<text x="500" y="464" font-size="10.0" fill="#78350f">回填：替换 [start, end] 分区</text>
+<text x="500" y="482" font-size="10.0" fill="#78350f">水位线只进不退 · 写 pending</text>
+
+<!-- Card 4: SLV -->
+<rect x="736" y="156" width="214" height="364" rx="14" fill="#ffffff" stroke="#dbe3ee" stroke-width="1" filter="url(#shadow)"/>
+<path d="M 750 158 H 936" stroke="#1d4ed8" stroke-width="4" stroke-linecap="round" fill="none"/>
+<rect x="750" y="170" width="34" height="22" rx="6" fill="#1d4ed8"/>
+<text x="767" y="185.5" font-size="10.4" fill="#ffffff" font-weight="800" text-anchor="middle" letter-spacing="0.6">SLV</text>
+<text x="792" y="187.5" font-size="17.5" fill="#0f172a" font-weight="700">Silver</text>
+<text x="750" y="209" font-size="10.0" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">data/warehouse/silver/</text>
+<line x1="750" y1="217" x2="936" y2="217" stroke="#e8edf5" stroke-width="1"/>
+<circle cx="754" cy="236" r="3.2" fill="#22c55e"/>
+<text x="763" y="240" font-size="10.4" fill="#166534" font-weight="700">合法数据 · 按 landing_date 分区</text>
+<text x="750" y="260" font-size="10.4" fill="#0f172a" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">silver.events · orders</text>
+<text x="750" y="276" font-size="9.6" fill="#64748b">按落地日分区 · 旧单文件只读兼容</text>
+<text x="750" y="295" font-size="10.4" fill="#0f172a" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">silver.users · products</text>
+<text x="750" y="311" font-size="9.6" fill="#64748b">维度小表全量刷新</text>
+<text x="750" y="331" font-size="10.2" fill="#334155">TRY_CAST · 契约逐行打标 · is_late</text>
+<text x="750" y="348" font-size="10.2" fill="#334155">最早落地胜出（非 CDC）· 无变更 no-op</text>
+<text x="750" y="365" font-size="10.2" fill="#1d4ed8" font-weight="600">增量闭包：维表/有效订单/跨分区重复</text>
+<line x1="750" y1="382" x2="936" y2="382" stroke="#fecaca" stroke-width="1" stroke-dasharray="4 4"/>
+<circle cx="754" cy="404" r="3.2" fill="#ef4444"/>
+<text x="763" y="408" font-size="10.5" fill="#b91c1c" font-weight="700">Quarantine 隔离区（按落地日）</text>
+<text x="750" y="430" font-size="10.2" fill="#334155">业务校验失败 · 重复行 · 解析失败</text>
+<text x="750" y="448" font-size="10.2" fill="#334155">每条带 reasons 失败原因列表</text>
+<text x="750" y="466" font-size="10.2" fill="#334155">仅解析失败保留 raw_line</text>
+<text x="750" y="484" font-size="10.2" fill="#64748b">不参与业务指标 · 与全量逐行等价</text>
+
+<!-- Card 5: GLD -->
+<rect x="996" y="156" width="198" height="364" rx="14" fill="#ffffff" stroke="#dbe3ee" stroke-width="1" filter="url(#shadow)"/>
+<path d="M 1010 158 H 1180" stroke="#6d28d9" stroke-width="4" stroke-linecap="round" fill="none"/>
+<rect x="1010" y="170" width="34" height="22" rx="6" fill="#6d28d9"/>
+<text x="1027" y="185.5" font-size="10.4" fill="#ffffff" font-weight="800" text-anchor="middle" letter-spacing="0.6">GLD</text>
+<text x="1052" y="187.5" font-size="17.5" fill="#0f172a" font-weight="700">Gold</text>
+<text x="1010" y="209" font-size="10.0" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">data/warehouse/gold/</text>
+<line x1="1010" y1="217" x2="1180" y2="217" stroke="#e8edf5" stroke-width="1"/>
+<text x="1010" y="238" font-size="11.2" fill="#6d28d9" font-weight="700">4 张指标集市表（sql/gold/）</text>
+<circle cx="1014" cy="257" r="2.6" fill="#8b5cf6"/>
+<text x="1022" y="261" font-size="10.8" fill="#0f172a" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">daily_metrics</text>
+<text x="1022" y="276" font-size="9.8" fill="#64748b">按业务 date 分区 · 1 行/天</text>
+<circle cx="1014" cy="291" r="2.6" fill="#8b5cf6"/>
+<text x="1022" y="295" font-size="10.8" fill="#0f172a" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">funnel_daily</text>
+<text x="1022" y="310" font-size="9.8" fill="#64748b">按业务 date · 会话严格漏斗</text>
+<circle cx="1014" cy="325" r="2.6" fill="#8b5cf6"/>
+<text x="1022" y="329" font-size="10.8" fill="#0f172a" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">hourly_metrics</text>
+<text x="1022" y="344" font-size="9.8" fill="#64748b">按业务 date · 日期×小时</text>
+<circle cx="1014" cy="359" r="2.6" fill="#8b5cf6"/>
+<text x="1022" y="363" font-size="10.8" fill="#0f172a" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">retention_cohort</text>
+<text x="1022" y="378" font-size="9.8" fill="#64748b">按 cohort_date · D0–D7</text>
+<rect x="1010" y="392" width="170" height="114" rx="8" fill="#f5f3ff" stroke="#ddd6fe" stroke-width="1"/>
+<text x="1020" y="411" font-size="9.8" fill="#5b21b6" font-weight="700">单一 SQL 注入日期谓词刷新</text>
+<text x="1020" y="429" font-size="9.8" fill="#4c1d95">retention 全局重算后按队列</text>
+<text x="1020" y="446" font-size="9.8" fill="#4c1d95">逐行对比写回（非聚合增量）</text>
+<text x="1020" y="464" font-size="9.8" fill="#4c1d95">无变更 no-op · 旧单文件只读</text>
+<text x="1020" y="482" font-size="9.8" fill="#4c1d95">口径时区 Asia/Shanghai</text>
+<text x="1020" y="498" font-size="9.5" fill="#6d28d9">迟到按真实业务日期传播</text>
+
+<!-- Card 6: UI -->
+<rect x="1236" y="156" width="160" height="364" rx="14" fill="#ffffff" stroke="#dbe3ee" stroke-width="1" filter="url(#shadow)"/>
+<path d="M 1250 158 H 1382" stroke="#0369a1" stroke-width="4" stroke-linecap="round" fill="none"/>
+<rect x="1250" y="170" width="34" height="22" rx="6" fill="#0369a1"/>
+<text x="1267" y="185.5" font-size="10.4" fill="#ffffff" font-weight="800" text-anchor="middle" letter-spacing="0.6">UI</text>
+<text x="1292" y="187.5" font-size="17.5" fill="#0f172a" font-weight="700">看板</text>
+<text x="1250" y="209" font-size="10.0" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">Streamlit 驾驶舱</text>
+<line x1="1250" y1="217" x2="1382" y2="217" stroke="#e8edf5" stroke-width="1"/>
+<circle cx="1254" cy="244" r="2.2" fill="#0284c7"/>
+<text x="1262" y="248" font-size="11.2" fill="#334155">KPI · GMV 趋势</text>
+<circle cx="1254" cy="268" r="2.2" fill="#0284c7"/>
+<text x="1262" y="272" font-size="11.2" fill="#334155">会话转化漏斗</text>
+<circle cx="1254" cy="292" r="2.2" fill="#0284c7"/>
+<text x="1262" y="296" font-size="11.2" fill="#334155">首购队列留存</text>
+<circle cx="1254" cy="316" r="2.2" fill="#0284c7"/>
+<text x="1262" y="320" font-size="11.2" fill="#334155">分时流量成交</text>
+<circle cx="1254" cy="340" r="2.2" fill="#0284c7"/>
+<text x="1262" y="344" font-size="11.2" fill="#334155">质量门禁面板</text>
+<circle cx="1254" cy="364" r="2.2" fill="#0284c7"/>
+<text x="1262" y="368" font-size="11.2" fill="#334155">日指标 / CSV 导出</text>
+<rect x="1248" y="394" width="136" height="112" rx="8" fill="#f0f9ff" stroke="#bae6fd" stroke-width="1"/>
+<text x="1258" y="416" font-size="11.0" fill="#075985" font-weight="700">只读来源</text>
+<text x="1258" y="436" font-size="10.2" fill="#0c4a6e" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">gold.*</text>
+<text x="1258" y="454" font-size="10.0" fill="#0c4a6e">+ 质量报告 JSON</text>
+<text x="1258" y="476" font-size="10.2" fill="#0c4a6e">不直接读</text>
+<text x="1258" y="494" font-size="9.5" fill="#0c4a6e" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">Silver / Landing</text>
+
+<!-- Main Row Arrows -->
+<path d="M 222 292 L 252 292" fill="none" stroke="#475569" stroke-width="2.1" stroke-linecap="round" marker-end="url(#m-slate)"/>
+<path d="M 432 292 L 470 292" fill="none" stroke="#475569" stroke-width="2.1" stroke-linecap="round" marker-end="url(#m-slate)"/>
+<path d="M 684 292 L 730 292" fill="none" stroke="#475569" stroke-width="2.1" stroke-linecap="round" marker-end="url(#m-slate)"/>
+<path d="M 950 292 L 990 292" fill="none" stroke="#475569" stroke-width="2.1" stroke-linecap="round" marker-end="url(#m-slate)"/>
+<path d="M 1194 292 L 1230 292" fill="none" stroke="#475569" stroke-width="2.1" stroke-linecap="round" marker-end="url(#m-slate)"/>
+<text x="453" y="280" font-size="11.0" fill="#92400e" font-weight="700" text-anchor="middle">ingest</text>
+<text x="709" y="280" font-size="10.8" fill="#1d4ed8" font-weight="700" text-anchor="middle">transform</text>
+<text x="971" y="280" font-size="11.0" fill="#6d28d9" font-weight="700" text-anchor="middle">gold</text>
+<text x="1213" y="280" font-size="10.8" fill="#475569" font-weight="700" text-anchor="middle">只读</text>
+
+<!-- ROW 2: OPS, CTR, QA, CI -->
+<!-- Card 7: OPS -->
+<rect x="44" y="556" width="412" height="224" rx="14" fill="#ffffff" stroke="#dbe3ee" stroke-width="1" filter="url(#shadow)"/>
+<path d="M 58 558 H 442" stroke="#7c3aed" stroke-width="4" stroke-linecap="round" fill="none"/>
+<rect x="58" y="570" width="34" height="22" rx="6" fill="#7c3aed"/>
+<text x="75" y="585.5" font-size="10.4" fill="#ffffff" font-weight="800" text-anchor="middle" letter-spacing="0.6">OPS</text>
+<text x="100" y="587.5" font-size="16.8" fill="#0f172a" font-weight="700">运维元数据与增量状态（5 张表）</text>
+<text x="58" y="608" font-size="9.8" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">warehouse.duckdb · ops schema · 跨 Parquet 目录重建保留</text>
+<line x1="58" y1="615" x2="442" y2="615" stroke="#e8edf5" stroke-width="1"/>
+<rect x="58" y="623" width="186" height="146" rx="10" fill="#faf5ff" stroke="#e9d5ff" stroke-width="1"/>
+<text x="68" y="641" font-size="10.6" fill="#5b21b6" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">ops.pipeline_runs</text>
+<text x="68" y="657" font-size="9.4" fill="#475569">PK (run_id, stage) · status</text>
+<text x="68" y="672" font-size="9.4" fill="#475569">UTC 起止 · duration_ms</text>
+<text x="68" y="687" font-size="9.4" fill="#475569">summary_json · error</text>
+<line x1="68" y1="697" x2="234" y2="697" stroke="#e9d5ff" stroke-width="1"/>
+<text x="68" y="714" font-size="10.6" fill="#5b21b6" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">ops.pipeline_retries</text>
+<text x="68" y="730" font-size="9.4" fill="#475569">retry_of · from_stage</text>
+<text x="68" y="745" font-size="9.4" fill="#475569">source_failed_stage</text>
+<text x="68" y="760" font-size="9.4" fill="#475569">重试血缘（不记跳过假成功）</text>
+
+<rect x="254" y="623" width="188" height="146" rx="10" fill="#faf5ff" stroke="#e9d5ff" stroke-width="1"/>
+<text x="264" y="640" font-size="10.4" fill="#5b21b6" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">ops.ingest_watermarks</text>
+<text x="264" y="655" font-size="9.3" fill="#475569">events / orders · dt= 水位线</text>
+<text x="264" y="669" font-size="9.3" fill="#475569">增量 dt&gt;水位线 · 回填只进不退</text>
+<line x1="264" y1="678" x2="432" y2="678" stroke="#e9d5ff" stroke-width="1"/>
+<text x="264" y="694" font-size="10.4" fill="#5b21b6" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">ops.pending_changes</text>
+<text x="264" y="709" font-size="9.3" fill="#475569">跨阶段脏分区 / 业务日队列</text>
+<text x="264" y="723" font-size="9.3" fill="#475569">文件提交后才清理，失败保留</text>
+<line x1="264" y1="732" x2="432" y2="732" stroke="#e9d5ff" stroke-width="1"/>
+<text x="264" y="747" font-size="10.4" fill="#5b21b6" font-weight="700" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">ops.stage_modes</text>
+<text x="264" y="761" font-size="9.1" fill="#475569">最近阶段模式 · 驱动默认增量/no-op</text>
+
+<!-- Card 8: CTR -->
+<rect x="476" y="556" width="208" height="224" rx="14" fill="#ffffff" stroke="#dbe3ee" stroke-width="1" filter="url(#shadow)"/>
+<path d="M 490 558 H 670" stroke="#2563eb" stroke-width="4" stroke-linecap="round" fill="none"/>
+<rect x="490" y="570" width="34" height="22" rx="6" fill="#2563eb"/>
+<text x="507" y="585.5" font-size="10.4" fill="#ffffff" font-weight="800" text-anchor="middle" letter-spacing="0.6">CTR</text>
+<text x="532" y="587.5" font-size="17" fill="#0f172a" font-weight="700">数据契约</text>
+<text x="490" y="608" font-size="10.0" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">contracts/*.yaml · 8 份</text>
+<line x1="490" y1="615" x2="670" y2="615" stroke="#e8edf5" stroke-width="1"/>
+<text x="490" y="638" font-size="11.2" fill="#334155" font-weight="600">4 份 Silver + 4 份 Gold</text>
+<text x="490" y="657" font-size="10.6" fill="#475569">同一来源，两处复用：</text>
+<circle cx="498" cy="681" r="8" fill="#2563eb"/>
+<text x="498" y="685" font-size="9.0" fill="#ffffff" font-weight="700" text-anchor="middle">1</text>
+<text x="513" y="685" font-size="10.6" fill="#334155">transform 逐行打标 / 隔离</text>
+<circle cx="498" cy="706" r="8" fill="#2563eb"/>
+<text x="498" y="710" font-size="9.0" fill="#ffffff" font-weight="700" text-anchor="middle">2</text>
+<text x="513" y="710" font-size="10.6" fill="#334155">quality 独立复核 / 门禁</text>
+<text x="490" y="733" font-size="9.0" fill="#64748b">非空·唯一·枚举·范围·外键·SQL·min_rows</text>
+<rect x="490" y="745" width="72" height="23" rx="11.5" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1"/>
+<text x="526" y="760.5" font-size="10.2" fill="#1d4ed8" font-weight="700" text-anchor="middle">8 张表</text>
+<rect x="570" y="745" width="88" height="23" rx="11.5" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1"/>
+<text x="614" y="760.5" font-size="10.2" fill="#1d4ed8" font-weight="700" text-anchor="middle">107 项检查</text>
+
+<!-- Card 9: QA -->
+<rect x="736" y="556" width="458" height="224" rx="14" fill="#ffffff" stroke="#dbe3ee" stroke-width="1" filter="url(#shadow)"/>
+<path d="M 750 558 H 1180" stroke="#047857" stroke-width="4" stroke-linecap="round" fill="none"/>
+<rect x="750" y="570" width="34" height="22" rx="6" fill="#047857"/>
+<text x="767" y="585.5" font-size="10.4" fill="#ffffff" font-weight="800" text-anchor="middle" letter-spacing="0.6">QA</text>
+<text x="792" y="587.5" font-size="17.5" fill="#0f172a" font-weight="700">质量门禁</text>
+<rect x="1050" y="568" width="130" height="24" rx="12" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1"/>
+<text x="1115" y="584" font-size="9.8" fill="#047857" text-anchor="middle" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">datapulse quality</text>
+<text x="750" y="608" font-size="10.0" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">独立复核 Silver + Gold（4 + 4 张表）</text>
+<line x1="750" y1="615" x2="1180" y2="615" stroke="#e8edf5" stroke-width="1"/>
+<rect x="750" y="623" width="430" height="52" rx="10" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1"/>
+<text x="766" y="655" font-size="20" fill="#047857" font-weight="800">PASS</text>
+<text x="836" y="645" font-size="12.0" fill="#065f46" font-weight="700">8 张表 · 107 项检查</text>
+<text x="836" y="663" font-size="10.6" fill="#047857">0 阻断失败 / 0 告警</text>
+<text x="1170" y="645" font-size="9.8" fill="#047857" font-weight="600" text-anchor="end">7 天参考运行 &amp;</text>
+<text x="1170" y="662" font-size="9.8" fill="#64748b" text-anchor="end">10M 基准均 PASS</text>
+<text x="750" y="701" font-size="10.8" fill="#334155">• severity=error 失败 → 退出码 1；warn 仅记录不阻断</text>
+<text x="750" y="723" font-size="10.8" fill="#334155">• 门禁失败 → quality 记 failed，run / retry / Dagster 立即停止</text>
+<text x="750" y="745" font-size="10.8" fill="#334155">• 输出 data/reports/quality/quality_report.json / .md</text>
+<text x="750" y="766" font-size="10.0" fill="#64748b">• 增量 no-op 后质量门禁仍执行复核，不跳过门禁</text>
+
+<!-- Card 10: CI / Engineering Verification -->
+<rect x="1236" y="556" width="160" height="224" rx="14" fill="#ffffff" stroke="#dbe3ee" stroke-width="1" filter="url(#shadow)"/>
+<path d="M 1250 558 H 1382" stroke="#0f766e" stroke-width="4" stroke-linecap="round" fill="none"/>
+<rect x="1250" y="570" width="34" height="22" rx="6" fill="#0f766e"/>
+<text x="1267" y="585.5" font-size="10.4" fill="#ffffff" font-weight="800" text-anchor="middle" letter-spacing="0.6">CI</text>
+<text x="1292" y="587.5" font-size="16.5" fill="#0f172a" font-weight="700">工程验证</text>
+<text x="1250" y="608" font-size="9.6" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">pytest · ruff · Actions</text>
+<line x1="1250" y1="615" x2="1382" y2="615" stroke="#e8edf5" stroke-width="1"/>
+<rect x="1248" y="623" width="136" height="42" rx="8" fill="#f0fdfa" stroke="#99f6e4" stroke-width="1"/>
+<text x="1316" y="641" font-size="12.2" fill="#0f766e" font-weight="800" text-anchor="middle">85 tests</text>
+<text x="1316" y="657" font-size="9.6" fill="#115e59" text-anchor="middle">11 测试文件 · ruff 通过</text>
+<text x="1250" y="687" font-size="9.8" fill="#334155">GitHub Actions 安装：</text>
+<text x="1250" y="703" font-size="8.8" fill="#0f766e" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">.[dev,dashboard,</text>
+<text x="1258" y="716" font-size="8.8" fill="#0f766e" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">orchestration]</text>
+<text x="1250" y="738" font-size="9.5" fill="#64748b">当前版本本地已全通过</text>
+<text x="1250" y="754" font-size="9.5" fill="#64748b">远端 CI 推送后运行</text>
+<text x="1250" y="770" font-size="9.2" fill="#64748b">实时状态见 README 徽章</text>
+
+<!-- Row 1 <-> Row 2 Connectors (zero crossing corridors) -->
+<path d="M 843 520 L 843 550" fill="none" stroke="#047857" stroke-width="2" stroke-linecap="round" marker-end="url(#m-green)"/>
+<path d="M 1095 520 L 1095 550" fill="none" stroke="#047857" stroke-width="2" stroke-linecap="round" marker-end="url(#m-green)"/>
+<text x="851" y="544" font-size="10.4" fill="#047857" font-weight="700">复核 Silver</text>
+<text x="1103" y="544" font-size="10.4" fill="#047857" font-weight="700">复核 Gold</text>
+
+<path d="M 684 624 H 710 V 306" fill="none" stroke="#1d4ed8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-blue)" stroke-dasharray="5 4"/>
+<text x="716" y="544" font-size="9.6" fill="#1d4ed8" font-weight="600">契约驱动</text>
+
+<path d="M 684 686 L 730 686" fill="none" stroke="#1d4ed8" stroke-width="1.8" stroke-linecap="round" marker-end="url(#m-blue)"/>
+<text x="708" y="677" font-size="9.2" fill="#1d4ed8" text-anchor="middle">同一契约</text>
+
+<path d="M 426 556 V 542 H 453 V 306" fill="none" stroke="#7c3aed" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-purple)" stroke-dasharray="5 4"/>
+<text x="419" y="546" font-size="9.4" fill="#7c3aed" text-anchor="end">ops 读写 / 水位线与变更队列</text>
+
+<path d="M 1194 624 H 1215 V 452 H 1230" fill="none" stroke="#475569" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-slate)"/>
+<rect x="1189" y="534" width="52" height="19" rx="9.5" fill="#f5f8fc"/>
+<text x="1215" y="547" font-size="9.5" fill="#475569" text-anchor="middle">质量报告</text>
+
+<!-- ROW 3: ORC, M4 BENCHMARKS, ROADMAP -->
+<!-- Connector ORC -> OPS -->
+<path d="M 250 810 L 250 786" fill="none" stroke="#4f46e5" stroke-width="1.7" stroke-linecap="round" marker-end="url(#m-indigo)" stroke-dasharray="4 3"/>
+<text x="260" y="800" font-size="9.6" fill="#4f46e5" font-weight="600">读写 ops.pipeline_runs / retries / watermarks</text>
+
+<!-- Card 11: ORC -->
+<rect x="44" y="810" width="552" height="228" rx="14" fill="#ffffff" stroke="#dbe3ee" stroke-width="1" filter="url(#shadow)"/>
+<path d="M 58 812 H 582" stroke="#4f46e5" stroke-width="4" stroke-linecap="round" fill="none"/>
+<rect x="58" y="824" width="34" height="22" rx="6" fill="#4f46e5"/>
+<text x="75" y="839.5" font-size="10.2" fill="#ffffff" font-weight="800" text-anchor="middle" letter-spacing="0.6">ORC</text>
+<text x="100" y="841.5" font-size="16.8" fill="#0f172a" font-weight="700">编排、运行历史、失败重试与 Dagster 本地集成</text>
+<text x="58" y="861" font-size="9.8" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">datapulse run / backfill / runs / retry / dagster</text>
+<line x1="58" y1="868" x2="582" y2="868" stroke="#e8edf5" stroke-width="1"/>
+
+<rect x="58" y="876" width="256" height="150" rx="10" fill="#eef2ff" stroke="#c7d2fe" stroke-width="1"/>
+<text x="68" y="894" font-size="10.8" fill="#3730a3" font-weight="700">CLI 编排 · 历史查询 · 失败重试</text>
+<text x="68" y="912" font-size="9.5" fill="#334155">• run（全量）/ run --incremental / backfill</text>
+<text x="76" y="927" font-size="9.3" fill="#475569">共享 run_id · 失败即停；transform / gold</text>
+<text x="76" y="941" font-size="9.3" fill="#475569">支持显式 --incremental / --full</text>
+<text x="68" y="959" font-size="9.5" fill="#334155">• runs：只读查历史与水位线（支持 --json）</text>
+<text x="68" y="977" font-size="9.5" fill="#334155">• retry --run-id：新 run_id 从失败或更早</text>
+<text x="76" y="992" font-size="9.3" fill="#475569">阶段重试；跳过阶段不记假成功；不自动</text>
+<text x="76" y="1007" font-size="9.3" fill="#475569">恢复历史路径参数或原始 ingest 模式</text>
+
+<rect x="324" y="876" width="258" height="150" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+<text x="334" y="894" font-size="10.8" fill="#0f172a" font-weight="700">Dagster 1.13 本地 4-op 编排</text>
+<text x="334" y="912" font-size="9.3" fill="#334155" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">datapulse dagster</text>
+<text x="334" y="927" font-size="9.0" fill="#334155" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">python -m ...orchestration.dagster_job</text>
+<text x="334" y="942" font-size="9.0" fill="#334155" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">dagster dev -f ...dagster_job.py</text>
+<text x="334" y="959" font-size="9.5" fill="#334155">• 4 个可观测 op 共享 run_id · 失败即停</text>
+<rect x="332" y="968" width="242" height="50" rx="7" fill="#fffbeb" stroke="#fcd34d" stroke-width="1"/>
+<text x="340" y="983" font-size="9.2" fill="#92400e" font-weight="700">注脚（增量边界）：仅 ingest_op 透传</text>
+<text x="340" y="997" font-size="9.1" fill="#92400e">settings.incremental；transform / gold</text>
+<text x="340" y="1011" font-size="9.0" fill="#92400e">仍调用默认全量（非端到端增量路径）</text>
+
+<!-- Card 12: M4 BENCHMARK SUMMARY -->
+<rect x="614" y="810" width="368" height="228" rx="14" fill="#ffffff" stroke="#dbe3ee" stroke-width="1" filter="url(#shadow)"/>
+<path d="M 628 812 H 968" stroke="#0284c7" stroke-width="4" stroke-linecap="round" fill="none"/>
+<rect x="628" y="824" width="34" height="22" rx="6" fill="#0284c7"/>
+<text x="645" y="839.5" font-size="10.4" fill="#ffffff" font-weight="800" text-anchor="middle" letter-spacing="0.6">M4</text>
+<text x="670" y="841.5" font-size="16.8" fill="#0f172a" font-weight="700">单机规模基准（已实测）</text>
+<text x="628" y="861" font-size="9.6" fill="#64748b" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace">benchmarks/benchmark_pipeline.py · 30天 · seed=42</text>
+<line x1="628" y1="868" x2="968" y2="868" stroke="#e8edf5" stroke-width="1"/>
+
+<rect x="628" y="876" width="340" height="106" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+<rect x="628" y="876" width="340" height="24" rx="8" fill="#e0f2fe"/>
+<text x="640" y="892" font-size="9.6" fill="#075985" font-weight="700">规模</text>
+<text x="748" y="892" font-size="9.6" fill="#075985" font-weight="700" text-anchor="end">有效事件</text>
+<text x="822" y="892" font-size="9.6" fill="#075985" font-weight="700" text-anchor="end">四阶段</text>
+<text x="892" y="892" font-size="9.6" fill="#075985" font-weight="700" text-anchor="end">总耗时</text>
+<text x="958" y="892" font-size="9.6" fill="#075985" font-weight="700" text-anchor="end">峰值 RSS</text>
+
+<text x="640" y="918" font-size="10.0" fill="#334155" font-weight="600">100k</text>
+<text x="748" y="918" font-size="10.0" fill="#334155" text-anchor="end">99,884</text>
+<text x="822" y="918" font-size="10.0" fill="#334155" text-anchor="end">5.16 s</text>
+<text x="892" y="918" font-size="10.0" fill="#334155" text-anchor="end">6.54 s</text>
+<text x="958" y="918" font-size="10.0" fill="#334155" text-anchor="end">421 MiB</text>
+<line x1="636" y1="926" x2="960" y2="926" stroke="#e2e8f0" stroke-width="1"/>
+
+<text x="640" y="944" font-size="10.0" fill="#334155" font-weight="600">1M</text>
+<text x="748" y="944" font-size="10.0" fill="#334155" text-anchor="end">1,001,187</text>
+<text x="822" y="944" font-size="10.0" fill="#334155" text-anchor="end">14.02 s</text>
+<text x="892" y="944" font-size="10.0" fill="#334155" text-anchor="end">22.74 s</text>
+<text x="958" y="944" font-size="10.0" fill="#334155" text-anchor="end">814 MiB</text>
+
+<rect x="632" y="953" width="332" height="25" rx="6" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1"/>
+<text x="640" y="969" font-size="10.2" fill="#065f46" font-weight="800">10M</text>
+<text x="748" y="969" font-size="10.2" fill="#065f46" font-weight="700" text-anchor="end">10,005,023</text>
+<text x="822" y="969" font-size="10.2" fill="#065f46" font-weight="700" text-anchor="end">115.47 s</text>
+<text x="892" y="969" font-size="10.2" fill="#065f46" font-weight="700" text-anchor="end">197.83 s</text>
+<text x="958" y="969" font-size="10.2" fill="#065f46" font-weight="700" text-anchor="end">3.39 GiB</text>
+
+<text x="628" y="1003" font-size="9.8" fill="#334155">• 三档全部 107/107 PASS · 10M 工作区 2.72 GiB（全量模式）</text>
+<text x="628" y="1021" font-size="9.8" fill="#64748b">• 10M 瓶颈：ingest 61.4% / transform 27.0% · 详见 BENCHMARKS.md</text>
+
+<!-- Card 13: ROADMAP (ONLY truly unimplemented items) -->
+<rect x="1000" y="810" width="396" height="228" rx="14" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.3" stroke-dasharray="5 4"/>
+<rect x="1016" y="822" width="184" height="23" rx="11.5" fill="#e2e8f0"/>
+<text x="1108" y="837.5" font-size="10.2" fill="#475569" font-weight="700" text-anchor="middle" letter-spacing="0.6">ROADMAP · 尚未实现</text>
+<text x="1016" y="866" font-size="11.0" fill="#475569">• Prefect 编排集成</text>
+<text x="1016" y="887" font-size="11.0" fill="#475569">• Spark / Flink / Kafka（Redpanda）流式与流批对比</text>
+<text x="1016" y="908" font-size="11.0" fill="#475569">• 远程定时调度 · 告警通知 · 容器 / 云端部署</text>
+<text x="1016" y="929" font-size="11.0" fill="#475569">• CDC / 基于更新时间的 upsert 冲突合并</text>
+<text x="1016" y="950" font-size="11.0" fill="#475569">• 1 亿级规模基准与云端性能 / 成本实测</text>
+<text x="1016" y="971" font-size="11.0" fill="#475569">• 带旁白的完整演示录屏与作者验收</text>
+<line x1="1016" y1="986" x2="1380" y2="986" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1016" y="1005" font-size="9.6" fill="#64748b">已知边界：维表全量 · retention 按队列写回（非聚合级增量）</text>
+<text x="1016" y="1021" font-size="9.6" fill="#64748b">文件级 staged 提交非跨文件事务 · 默认 run 保留全量兜底</text>
+
+<!-- Legend Bar -->
+<rect x="44" y="1052" width="1352" height="44" rx="12" fill="#ffffff" stroke="#dbe3ee" stroke-width="1"/>
+<path d="M 66 1074 L 94 1074" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round" marker-end="url(#m-slate)"/>
+<text x="104" y="1078" font-size="11.2" fill="#475569">数据 / 质量流</text>
+
+<path d="M 218 1074 L 246 1074" fill="none" stroke="#7c3aed" stroke-width="1.6" stroke-linecap="round" marker-end="url(#m-purple)" stroke-dasharray="5 4"/>
+<text x="256" y="1078" font-size="11.2" fill="#475569">ops 元数据 / 变更队列</text>
+
+<path d="M 420 1074 L 448 1074" fill="none" stroke="#1d4ed8" stroke-width="1.6" stroke-linecap="round" marker-end="url(#m-blue)" stroke-dasharray="5 4"/>
+<text x="458" y="1078" font-size="11.2" fill="#475569">YAML 契约驱动</text>
+
+<rect x="582" y="1065" width="24" height="16" rx="4" fill="#fff7ed" stroke="#f59e0b" stroke-width="1.2"/>
+<text x="614" y="1078" font-size="11.2" fill="#475569">端到端增量 / 回填作用域（Landing → Gold；默认仍全量）</text>
+
+<rect x="978" y="1065" width="24" height="16" rx="4" fill="#f0f9ff" stroke="#0284c7" stroke-width="1.2"/>
+<text x="1010" y="1078" font-size="11.2" fill="#475569">M4 单机已实测基准</text>
+
+<rect x="1164" y="1065" width="24" height="16" rx="4" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="3 2"/>
+<text x="1196" y="1078" font-size="11.2" fill="#475569">Roadmap（尚未实现）</text>
 </svg>

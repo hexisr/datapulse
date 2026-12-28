@@ -138,7 +138,20 @@ data/raw/
 
 ## 8. Silver 层
 
-位于 `data/warehouse/silver/`，是后续 Gold 与看板的唯一可信输入。默认 `datapulse transform` 全量重建；增量模式只刷新受影响的落地日期分区（事实与隔离区按 `YYYY-MM-DD` 分区），维度小表仍全量刷新。
+位于 `data/warehouse/silver/`，是后续 Gold 与看板的唯一可信输入。默认 `datapulse run`（或 `datapulse transform --full`）全量重建；`datapulse run --incremental`、`datapulse backfill` 以及跟随最近一次增量/回填 `ingest` 的手动 `datapulse transform`（可通过 `--incremental` / `--full` 覆盖）采用增量模式，仅刷新受影响的落地日期分区（事实表与隔离区按 `YYYY-MM-DD` 分区并处理维度/订单引用依赖与跨分区重复键闭包，无变更时 no-op），维度小表仍全量刷新。
+
+分区路径与旧布局兼容（详见 [ADR 0002](ADR/0002-incremental-silver-gold.md)）：
+
+| DuckDB 视图 | 分区存储路径（相对 `data/warehouse/`） | 旧单文件只读兼容路径 | 说明 |
+| --- | --- | --- | --- |
+| `silver.users` | `silver/users.parquet` | — | 维度小表，全量刷新 |
+| `silver.products` | `silver/products.parquet` | — | 维度小表，全量刷新 |
+| `silver.events` | `silver/events/YYYY-MM-DD/part-00000.parquet` | `silver/events.parquet` | 按 `landing_date` 分区，含 `_empty/part-00000.parquet` 哨兵 |
+| `silver.orders` | `silver/orders/YYYY-MM-DD/part-00000.parquet` | `silver/orders.parquet` | 按 `landing_date` 分区，含 `_empty/part-00000.parquet` 哨兵 |
+| `silver.quarantine_events` | `silver/quarantine/events/YYYY-MM-DD/part-00000.parquet` | `silver/quarantine/events.parquet` | 按 `landing_date` 分区，含哨兵 |
+| `silver.quarantine_orders` | `silver/quarantine/orders/YYYY-MM-DD/part-00000.parquet` | `silver/quarantine/orders.parquet` | 按 `landing_date` 分区，含哨兵 |
+
+若仓库为旧版本生成的单文件布局，`register_silver_views` 仍可只读兼容；首次触发增量写入时会自动回退一次全量重建并升级为分区布局。
 
 ### silver.users
 
@@ -172,13 +185,86 @@ data/raw/
 - 去重规则：按主键分区，按 `(landing_date, source_file, line_no)` 升序保留第一条，因此更早落地的记录胜出。
 - 非法行与重复行都会进入隔离区并计入 manifest 对账，而不是静默丢弃。
 
-## 9. 质量报告
+## 9. Gold 层存储路径
 
-`datapulse quality` 在 Silver 上按 `contracts/*.yaml` 复核，输出：
+位于 `data/warehouse/gold/`，由 `datapulse gold` 执行 `sql/gold/*.sql` 生成；默认全量重建，增量模式仅重写受影响业务日期或变化队列（`retention_cohort` 全局计算后按 `cohort_date` 逐行比较写回，无变更时 no-op）。
+
+| DuckDB 视图 | 分区存储路径（相对 `data/warehouse/`） | 旧单文件只读兼容路径 | 分区键 |
+| --- | --- | --- | --- |
+| `gold.daily_metrics` | `gold/daily_metrics/YYYY-MM-DD/part-00000.parquet` | `gold/daily_metrics.parquet` | 业务 `date` |
+| `gold.funnel_daily` | `gold/funnel_daily/YYYY-MM-DD/part-00000.parquet` | `gold/funnel_daily.parquet` | 业务 `date` |
+| `gold.hourly_metrics` | `gold/hourly_metrics/YYYY-MM-DD/part-00000.parquet` | `gold/hourly_metrics.parquet` | 业务 `date` |
+| `gold.retention_cohort` | `gold/retention_cohort/YYYY-MM-DD/part-00000.parquet` | `gold/retention_cohort.parquet` | `cohort_date` |
+
+与 Silver 一致，每个分区目录保留 `_empty/part-00000.parquet` 哨兵文件；旧单文件布局可由 `register_gold_views` 只读兼容，首次增量写入时自动回退一次全量重建升级。各表的业务字段、公式与增量语义详见 [METRICS.md](METRICS.md)。
+
+## 10. 质量报告
+
+`datapulse quality` 在 4 张 Silver 与 4 张 Gold 表上按 `contracts/*.yaml` 独立复核（共 **8 张表 107 项检查**），输出：
 
 - `data/reports/quality/quality_report.json`：适合机器读取，含每个检查的失败行数、错误与样例。
 - `data/reports/quality/quality_report.md`：适合人工查看与放进面试材料。
 
 合约字段与规则语义见 [../contracts/README.md](../contracts/README.md)。
 
-Gold 指标表（`gold.daily_metrics`、`gold.funnel_daily`、`gold.retention_cohort`、`gold.hourly_metrics`）的字段与口径见 [METRICS.md](METRICS.md)。
+## 11. 运维元数据表（`ops.*`）
+
+所有运维表均保存在 `data/warehouse.duckdb` 的 `ops` schema 中，随 Parquet 目录重建保留，不随业务层清空。端到端增量流转机制详见 [ADR 0002](ADR/0002-incremental-silver-gold.md)。
+
+### ops.pipeline_runs
+
+记录每个管道阶段的执行历史，供 `datapulse runs` 只读查询与 `datapulse retry` 失败规划使用。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `run_id` | VARCHAR | 主键之一；串联运行共享的 UTC 运行标识（`YYYYMMDDTHHMMSSZ-<uuid12>`）或 Dagster `run_id` |
+| `stage` | VARCHAR | 主键之一：`ingest` / `transform` / `gold` / `quality` |
+| `status` | VARCHAR | `success` 或 `failed` |
+| `started_at` | TIMESTAMPTZ | 阶段开始时间（UTC） |
+| `finished_at` | TIMESTAMPTZ | 阶段结束时间（UTC） |
+| `duration_ms` | BIGINT | 阶段执行耗时（毫秒） |
+| `summary_json` | VARCHAR | 阶段摘要 JSON（含模式、计数、no-op 标志；重试运行时额外包含 `retry_of`/`retry_from_stage`/`retry_source_failed_stage`） |
+| `error` | VARCHAR | 失败时的异常或质量门禁失败摘要，成功为 NULL |
+
+### ops.ingest_watermarks
+
+记录 Landing → Bronze 各数据源的增量水位线（单调不倒退）。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `source` | VARCHAR | 主键：`events` 或 `orders` |
+| `watermark_date` | DATE | 已摄取的最大 `landing_date` |
+| `updated_at` | TIMESTAMPTZ | 最近一次推进时间（UTC） |
+
+### ops.pending_changes
+
+端到端增量阶段间的待处理变更队列（详见 [ADR 0002](ADR/0002-incremental-silver-gold.md)），仅在下游阶段提交输出成功后清空，失败时保留以便幂等重跑。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `stage` | VARCHAR | 主键之一：待消费阶段，限定 `'transform'` 或 `'gold'` |
+| `dataset` | VARCHAR | 主键之一：受影响数据集名（如 `events`、`orders`、`daily_metrics`、`retention_cohort`），全量重建标记为 `'*'` |
+| `partition_value` | VARCHAR | 主键之一：受影响的落地日期/业务日期（`YYYY-MM-DD`），全量重建或 `retention_cohort` 全局重算标记为 `'*'` |
+| `recorded_at` | TIMESTAMPTZ | 记录时间（UTC） |
+
+### ops.stage_modes
+
+持久化各阶段最近一次成功运行的模式，供手动分步执行 `datapulse transform` / `datapulse gold` 在未显式传入 `--incremental` / `--full` 时决定默认行为（`transform` 跟随最近一次 `ingest` 模式，`gold` 跟随最近一次 `transform` 模式，详见 [ADR 0002](ADR/0002-incremental-silver-gold.md)）。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `stage` | VARCHAR | 主键：`'ingest'`、`'transform'` 或 `'gold'` |
+| `mode` | VARCHAR | 最近一次成功运行模式（如 `full`、`incremental`、`backfill`） |
+| `updated_at` | TIMESTAMPTZ | 更新时间（UTC） |
+
+### ops.pipeline_retries
+
+记录 `datapulse retry` 发起的重试运行与原失败运行的血缘（同时以向后兼容的方式写入执行阶段 `ops.pipeline_runs.summary_json`）；被跳过的阶段不写假记录。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `run_id` | VARCHAR | 主键：本次重试分配的新 `run_id` |
+| `retry_of` | VARCHAR | 被重试的原失败 `run_id` |
+| `from_stage` | VARCHAR | 本次重试实际起始阶段（失败阶段或通过 `--from-stage` 指定的更早阶段） |
+| `source_failed_stage` | VARCHAR | 原运行中最早失败的阶段 |
+| `created_at` | TIMESTAMPTZ | 重试记录创建时间（UTC） |
