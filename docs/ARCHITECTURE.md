@@ -2,43 +2,100 @@
 
 ## 1. 链路总览
 
-```text
-Landing (JSONL / CSV)
-        │  datapulse ingest
-        ▼
-Bronze Parquet + parse_errors.parquet
-        │  datapulse transform: TRY_CAST 类型化 → 契约逐行打标
-        ├── 不合格行 ───────────────────────────────► Quarantine（reasons + raw_line）
-        └── 合格行 → 按主键确定性去重 ── 重复行 ───► Quarantine（duplicate_* 原因）
-                                      └── 首条 ──► Silver（typed Parquet + views）
-                                                         │
-                          ┌──────────────────────────────┴──────────────┐
-                          │ datapulse gold                              │ datapulse quality
-                          ▼                                             ▼
-                 Gold 指标集市（4 张表）                   JSON / Markdown 报告 + 退出码门禁
-                          │
-                          ▼
-                 Streamlit 看板（只读 Gold + 报告）
-```
+![DataPulse 数据管道架构](images/architecture.svg)
 
-Mermaid 版本（GitHub 可直接渲染）：
+*DataPulse 真实数据流与运行边界（对应 main `9878dfb`）。矢量原图：[architecture.svg](images/architecture.svg)；2× 位图：[architecture.png](images/architecture.png)；可编辑 Mermaid 源码：[diagrams/architecture.mmd](diagrams/architecture.mmd)。*
+
+读图要点：
+
+- `ingest` 只把非法 JSON / CSV 行放入 `parse_errors.parquet`，其余字段原样（字符串）写入 Bronze；`transform` 负责 `TRY_CAST` 类型化、契约逐行打标与按主键确定性去重，合法行写入 Silver，不合格行与重复行写入 Quarantine。
+- **增量 / 回填只作用在 Landing → Bronze**：增量仅处理 `dt > 水位线` 的 Landing 分区（无新分区为幂等 no-op），回填只替换指定日期区间的 Bronze 分区且水位线只进不退；`transform` 与 `gold` 仍从 Bronze 全量重建 Silver 与 Gold。
+- `quality` 用同一份 YAML 契约独立复核 4 张 Silver + 4 张 Gold 表（参考运行 8 张表 / 107 项检查全部 PASS）；`severity: error` 失败时退出码为 1，串联运行记为 `failed` 并停止后续阶段。
+- Streamlit 看板只读 `gold.*` 与 `quality_report.json`，不直接读取 Silver 或 Landing。
+- 图中 **Roadmap 区域**（下游增量存储、失败重试、Prefect/Dagster 调度、Spark/Flink 流式与千万级基准）均为**尚未实现**的规划项，不在主链路中。
+
+Mermaid 版本（GitHub 可直接渲染，源文件：[diagrams/architecture.mmd](diagrams/architecture.mmd)）：
 
 ```mermaid
+%% DataPulse architecture — canonical Mermaid source, aligned with docs/images/architecture.svg
+%% Baseline: main @ 9878dfb. Incremental/backfill scope is Landing -> Bronze only;
+%% Silver and Gold are rebuilt in full by transform / gold. Prefect / Dagster / Spark
+%% are roadmap items and are intentionally NOT drawn as implemented.
 flowchart LR
-    L[Landing<br/>events JSONL / orders CSV / dims CSV] --> I[ingest]
-    I --> B[Bronze Parquet<br/>+ parse_errors]
-    B --> S[staging<br/>TRY_CAST typed]
-    S --> DQ[contract scoring]
-    DQ -->|invalid| Q[Quarantine Parquet<br/>reasons]
-    DQ -->|valid| DD[dedupe by PK]
-    DD -->|later duplicates| Q
-    DD -->|first row| SV[Silver Parquet]
-    SV --> G[Gold marts via SQL]
-    G --> UI[Streamlit dashboard]
-    G --> QG[quality gate]
-    C[contracts/*.yaml] --> DQ
-    C --> QG
-    QG --> R[quality_report.json / .md]
+    subgraph SRC["合成数据源 · datapulse generate"]
+        direction TB
+        GEN["events JSONL · orders CSV<br/>users / products CSV · _manifest.json"]
+    end
+
+    subgraph INCR["增量 / 回填作用域（分区级：仅 Landing → Bronze）"]
+        direction LR
+        L["Landing<br/>data/raw/ · events 与 orders 按 dt=YYYY-MM-DD 分区<br/>users / products CSV · _manifest.json"]
+        I["ingest<br/>容错解析 · 按 dt 分区摄取"]
+        B["Bronze<br/>events / orders（字符串 Parquet）<br/>users / products · parse_errors.parquet"]
+    end
+
+    subgraph FULL["全量重建作用域（transform / gold 每次全量）"]
+        direction LR
+        T["transform<br/>TRY_CAST · 契约逐行打标 · 主键去重"]
+        S["Silver<br/>events / orders / users / products<br/>类型化 Parquet + 视图"]
+        Q["Quarantine<br/>业务校验失败 · 重复行 · 解析失败<br/>reasons；仅解析失败保留 raw_line"]
+        G["Gold · 4 张指标集市表<br/>daily_metrics<br/>funnel_daily<br/>retention_cohort<br/>hourly_metrics"]
+    end
+
+    subgraph GOV["质量与运维"]
+        direction TB
+        C["contracts/*.yaml（8 份）"]
+        RUN["datapulse run / backfill<br/>串联 ingest → transform → gold → quality<br/>共享 run_id · 失败即停"]
+        QG["datapulse quality · 质量门禁<br/>Silver 4 表 + Gold 4 表 = 107 项检查<br/>error → 退出码 1；warn 仅记录"]
+        R["quality_report.json / .md"]
+        OPS["warehouse.duckdb · ops schema<br/>ops.pipeline_runs<br/>ops.ingest_watermarks"]
+    end
+
+    UI["Streamlit 驾驶舱<br/>只读 gold.* 与 quality_report.json"]
+
+    GEN --> L
+    L --> I --> B
+    B --> T
+    T --> S
+    T -->|业务失败 / 重复行| Q
+    S --> G
+    C -->|逐行契约打标| T
+    C -->|独立复核| QG
+    S -->|复核| QG
+    G -->|复核| QG
+    QG --> R
+    G -->|只读| UI
+    R -->|质量面板| UI
+    I -.->|run 元数据 / 水位线| OPS
+    T -.->|run 元数据| OPS
+    G -.->|run 元数据| OPS
+    QG -.->|run 元数据| OPS
+    RUN -.->|编排| I
+    RUN -.->|编排| T
+    RUN -.->|编排| G
+    RUN -.->|编排| QG
+
+    classDef source fill:#f1f5f9,stroke:#64748b,color:#0f172a
+    classDef landing fill:#ccfbf1,stroke:#0d9488,color:#134e4a
+    classDef bronze fill:#fef3c7,stroke:#b45309,color:#78350f
+    classDef silver fill:#dbeafe,stroke:#1d4ed8,color:#1e3a8a
+    classDef quarantine fill:#fee2e2,stroke:#b91c1c,color:#7f1d1d
+    classDef gold fill:#ede9fe,stroke:#6d28d9,color:#4c1d95
+    classDef quality fill:#d1fae5,stroke:#047857,color:#064e3b
+    classDef ui fill:#e0f2fe,stroke:#0369a1,color:#0c4a6e
+    classDef ops fill:#f3e8ff,stroke:#7c3aed,color:#4c1d95
+    classDef cmd fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+
+    class GEN source
+    class L landing
+    class I,T,RUN cmd
+    class B bronze
+    class S silver
+    class Q quarantine
+    class G gold
+    class C,QG,R quality
+    class UI ui
+    class OPS ops
 ```
 
 ## 2. 分层职责
