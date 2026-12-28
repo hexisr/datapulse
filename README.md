@@ -2,7 +2,7 @@
 
 > 端到端电商数据管道与指标平台 —— 面向数据工程 / 数据开发岗位的开源作品集项目
 
-> 状态：**M0–M2 完成，M3 进行中**。本地已可运行 `generate → datapulse run / backfill → dashboard`：合成数据生成、Bronze/Silver/Gold 分层、Landing→Bronze 增量摄取与水位线（`ops.ingest_watermarks`）、日期范围回填（`datapulse backfill`）、数据质量契约与隔离区、指标集市、`ops.pipeline_runs` 运行元数据、Streamlit 看板与 GitHub Actions CI 工作流均已落地（CI 待首次远端运行验证）；当前 Silver 与 Gold 仍从 Bronze 全量重建，端到端 Silver/Gold 增量存储、失败重试与 Prefect/Dagster 调度将在 M3 后续推进。
+> 状态：**M0–M2 完成，M3 进行中，M5 求职文档已补齐（演示视频与最终打磨待完成）**。本地已可运行 `generate → datapulse run / backfill → dashboard`：合成数据生成、Bronze/Silver/Gold 分层、Landing→Bronze 增量摄取与水位线（`ops.ingest_watermarks`）、日期范围回填（`datapulse backfill`）、数据质量契约与隔离区、指标集市、`ops.pipeline_runs` 运行元数据、Streamlit 看板与 GitHub Actions CI 工作流均已落地（CI 待首次远端运行验证）；当前 Silver 与 Gold 仍从 Bronze 全量重建，端到端 Silver/Gold 增量存储、失败重试与 Prefect/Dagster 调度将在 M3 后续推进；面试问答、演示脚本与简历要点已整理至 `docs/`，演示视频与最终打磨待完成。
 
 ![DataPulse 数据驾驶舱](docs/images/dashboard.png)
 
@@ -135,12 +135,20 @@ datapulse/
 ├── sql/gold/             # 4 个 Gold SQL 模型
 ├── contracts/            # 数据质量契约（YAML）与规则说明
 ├── tests/                # 单元、端到端、编排元数据、指标对账、看板测试
-├── docs/                 # 章程、路线图、架构、数据字典、指标口径、看板截图
+├── docs/                 # 章程、路线图、架构、数据字典、指标口径、求职材料、看板截图
 ├── .streamlit/config.toml
 ├── data/                 # 本地数据（不入库，仅保留 .gitkeep）
 ├── pyproject.toml
 └── LICENSE
 ```
+
+## 求职材料
+
+面向数据工程 / 数据开发实习与校招的准备材料已整理在 `docs/` 下（仅基于当前已实现功能与本地合成数据事实）：
+
+- [docs/INTERVIEW_GUIDE.md](docs/INTERVIEW_GUIDE.md)：30 秒 / 2 分钟介绍稿、18 个高频面试问答、7 个追问陷阱与诚实回答策略、代码走读路径及自检清单
+- [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md)：5 分钟 / 10 分钟本地现场演示脚本、PowerShell 命令、看板讲解要点与故障兜底
+- [docs/RESUME_BULLETS.md](docs/RESUME_BULLETS.md)：项目简介、技术关键词、中英文简历要点（含真实可量化数字）与面试前必讲清的三件事
 
 ## 当前进度
 
@@ -161,7 +169,11 @@ datapulse/
   - [ ] 端到端 Silver / Gold 增量存储、失败重试
   - [ ] Prefect 或 Dagster 本地编排集成
 - [ ] M4：Spark / 流式扩展与性能基准
-- [ ] M5：演示视频、架构图与面试材料
+- [ ] M5：演示视频、架构图与面试材料（求职文档已补齐，演示视频与最终打磨待完成）
+  - [x] 面试问答、追问陷阱与代码走读（[docs/INTERVIEW_GUIDE.md](docs/INTERVIEW_GUIDE.md)）
+  - [x] 5 分钟 / 10 分钟演示脚本（[docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md)）
+  - [x] 中英文简历要点与面试自检（[docs/RESUME_BULLETS.md](docs/RESUME_BULLETS.md)）
+  - [ ] 独立架构图、演示视频 / GIF 与最终打磨
 
 详细计划见 [docs/ROADMAP.md](docs/ROADMAP.md)，项目范围见 [docs/PROJECT_CHARTER.md](docs/PROJECT_CHARTER.md)。
 

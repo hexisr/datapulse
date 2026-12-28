@@ -3,7 +3,7 @@
 > 适用对象：大数据专业，预计 2029 年或更晚毕业，每周可投入 10–20 小时。
 > 原则：**不赶进度，不堆烂尾项目；实习前有能讲的深度，校招前有可验证的成果。**
 >
-> 当前进度（2026-12-28）：**M0–M2 已完成，M3 进行中**（已实现 `ops.pipeline_runs` 运行元数据、`ops.ingest_watermarks` 水位线、Landing→Bronze 增量摄取与日期范围回填、`datapulse run --incremental` / `datapulse backfill` 编排与 GitHub Actions CI 工作流，共 56 个测试；CI 待首次远端运行验证）；当前 Silver 与 Gold 仍从 Bronze 全量重建，端到端 Silver/Gold 增量存储、失败重试与 Prefect/Dagster 调度待推进。
+> 当前进度（2026-12-28）：**M0–M2 已完成，M3 进行中，M5 求职文档部分完成**。M3 已实现 `ops.pipeline_runs` 运行元数据、`ops.ingest_watermarks` 水位线、Landing→Bronze 增量摄取与日期范围回填、`datapulse run --incremental` / `datapulse backfill` 编排与 GitHub Actions CI 工作流（共 56 个测试，CI 待首次远端运行验证），当前 Silver 与 Gold 仍从 Bronze 全量重建，端到端 Silver/Gold 增量存储、失败重试与 Prefect/Dagster 调度待推进；M5 已补齐面试问答、演示脚本与中英文简历要点，架构图导出、演示视频与最终打磨待完成。
 
 ## 1. 岗位能力倒推
 
@@ -96,9 +96,12 @@
 - 流批结果一致性校验与延迟指标。
 - 验收：基准报告、流式演示、架构升级说明。
 
-### M5 作品集化
+### M5 作品集化（求职文档已补齐，视频与最终打磨待完成）
 
-- 架构图、演示 GIF/视频、简历条目、项目讲解稿、面试问答。
+- [x] 面试问答、追问陷阱与代码走读（[INTERVIEW_GUIDE.md](INTERVIEW_GUIDE.md)）
+- [x] 现场演示脚本（5 分钟 / 10 分钟版，[DEMO_SCRIPT.md](DEMO_SCRIPT.md)）
+- [x] 中英文简历要点与面试自检（[RESUME_BULLETS.md](RESUME_BULLETS.md)）
+- [ ] 独立架构图、演示 GIF / 视频与最终打磨
 - 验收：作者可独立完成 10–15 分钟项目讲解并回答追问。
 
 ## 4. 辅助项目候选
