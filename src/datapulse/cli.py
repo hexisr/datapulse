@@ -14,6 +14,7 @@ import typer
 from rich.console import Console
 
 from datapulse import __version__
+from datapulse.changes import read_stage_mode_from_db
 from datapulse.config import (
     DEFAULT_CONTRACTS_DIR,
     DEFAULT_DB_PATH,
@@ -223,9 +224,35 @@ def transform(
     contracts: Annotated[
         Path, typer.Option("--contracts", help="Directory containing YAML contracts.")
     ] = DEFAULT_CONTRACTS_DIR,
+    incremental: Annotated[
+        bool,
+        typer.Option(
+            "--incremental",
+            help=(
+                "Refresh only pending Silver landing partitions (no-op when "
+                "none). Default after an incremental/backfill ingest."
+            ),
+        ),
+    ] = False,
+    full: Annotated[
+        bool,
+        typer.Option("--full", help="Force a full Silver rebuild."),
+    ] = False,
 ) -> None:
     """Build typed Silver tables and quarantine invalid/duplicate rows."""
-    stage_result = run_transform_stage(store, db, contracts)
+    if incremental and full:
+        console.print(
+            "[red]Invalid transform options:[/red] --incremental and --full "
+            "cannot be combined"
+        )
+        raise typer.Exit(code=1)
+    last_ingest_mode = read_stage_mode_from_db(db, "ingest")
+    use_incremental = incremental or (
+        not full and last_ingest_mode in ("incremental", "backfill")
+    )
+    stage_result = run_transform_stage(
+        store, db, contracts, incremental=use_incremental
+    )
     if stage_result.status != "success" or stage_result.summary is None:
         console.print(f"[red]Transform failed:[/red] {stage_result.error}")
         raise typer.Exit(code=1)
@@ -245,6 +272,13 @@ def transform(
             f"{summary[f'{name}_quarantine_duplicates']} duplicates, "
             f"{summary[f'{name}_quarantine_parse_errors']} parse errors)"
         )
+    console.print(
+        f"  mode: {summary['mode']} | noop: {summary['noop']} | "
+        f"rewritten partitions: events={len(summary['rewritten_event_partitions'])}, "
+        f"orders={len(summary['rewritten_order_partitions'])}"
+    )
+    if summary["noop"]:
+        console.print("  status: no pending changes (no-op)")
     console.print(f"  run_id: [dim]{stage_result.run_id}[/dim]")
     console.print("  next: [cyan]datapulse gold[/cyan]")
 
@@ -260,9 +294,33 @@ def gold(
     sql: Annotated[
         Path, typer.Option("--sql", help="Directory containing Gold SQL models.")
     ] = DEFAULT_GOLD_SQL_DIR,
+    incremental: Annotated[
+        bool,
+        typer.Option(
+            "--incremental",
+            help=(
+                "Refresh only pending Gold business-date partitions (no-op when "
+                "none). Default after an incremental transform."
+            ),
+        ),
+    ] = False,
+    full: Annotated[
+        bool,
+        typer.Option("--full", help="Force a full Gold rebuild."),
+    ] = False,
 ) -> None:
     """Build Silver -> Gold metric marts."""
-    stage_result = run_gold_stage(store, db, sql)
+    if incremental and full:
+        console.print(
+            "[red]Invalid gold options:[/red] --incremental and --full "
+            "cannot be combined"
+        )
+        raise typer.Exit(code=1)
+    last_transform_mode = read_stage_mode_from_db(db, "transform")
+    use_incremental = incremental or (
+        not full and last_transform_mode == "incremental"
+    )
+    stage_result = run_gold_stage(store, db, sql, incremental=use_incremental)
     if stage_result.status != "success" or stage_result.summary is None:
         console.print(f"[red]Gold build failed:[/red] {stage_result.error}")
         raise typer.Exit(code=1)
@@ -278,6 +336,16 @@ def gold(
         f"  period: {summary['min_date']} .. {summary['max_date']} | "
         f"GMV={summary['gmv_cents'] / 100:,.2f} | paid_orders={summary['paid_orders']}"
     )
+    console.print(
+        f"  mode: {summary['mode']} | noop: {summary['noop']} | "
+        f"rewritten partitions: "
+        + ", ".join(
+            f"{name}={len(values)}"
+            for name, values in summary["rewritten_partitions"].items()
+        )
+    )
+    if summary["noop"]:
+        console.print("  status: no pending changes (no-op)")
     console.print(f"  run_id: [dim]{stage_result.run_id}[/dim]")
     console.print("  next: [cyan]datapulse quality[/cyan] / [cyan]datapulse dashboard[/cyan]")
 
@@ -354,6 +422,23 @@ def _render_pipeline_result(result: PipelineRunResult, reports_dir: Path) -> Non
                 f"orders new={len(summary['new_order_partitions'])} "
                 f"skipped={len(summary['skipped_order_partitions'])}, "
                 f"watermarks={summary['watermarks']}"
+            )
+        if stage.stage == "transform" and stage.summary is not None:
+            summary = stage.summary
+            console.print(
+                f"    transform detail: mode={summary['mode']} "
+                f"noop={summary['noop']} "
+                f"events rewritten={len(summary['rewritten_event_partitions'])} "
+                f"orders rewritten={len(summary['rewritten_order_partitions'])}"
+            )
+        if stage.stage == "gold" and stage.summary is not None:
+            summary = stage.summary
+            written = sum(
+                len(values) for values in summary["rewritten_partitions"].values()
+            )
+            console.print(
+                f"    gold detail: mode={summary['mode']} "
+                f"noop={summary['noop']} partitions rewritten={written}"
             )
     if result.quality_status is not None:
         q_color = "green" if result.quality_status == "pass" else "red"

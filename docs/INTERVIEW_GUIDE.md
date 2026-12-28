@@ -10,7 +10,7 @@
 
 > “我最近做了一个叫 **DataPulse** 的端到端电商数据管道与指标平台，是一个本地优先、全合成数据的开源作品集项目。整个链路采用 **Landing → Bronze → Silver → Gold** 分层架构，底层基于 **Python + DuckDB + Parquet**，围绕数据工程最核心的‘**脏数据隔离与对账、迟到数据归属、声明式质量门禁、运行元数据与增量水位线**’来设计。
 >
-> 在 7 天合成参考数据（`seed=42`，约 3.94 万条事件和 772 笔订单）上，流水线能把非法 JSON、重复行和业务校验失败行全部隔离进 Quarantine 并精确对账，保留并标记 389 条迟到事件归入正确业务日；同一套 YAML 数据契约同时驱动转换隔离和 8 张表 107 项质量门禁；同时通过 `ops.pipeline_runs` 和 `ops.ingest_watermarks` 实现了运行追踪、Landing 到 Bronze 增量摄取与日期回填，配合 56 个 `pytest` 测试和 Streamlit 看板完成闭环。目前它故意定位在单机可复现，后续会在下一阶段做千万级压测和 Spark / 流式扩展。”
+> 在 7 天合成参考数据（`seed=42`，约 3.94 万条事件和 772 笔订单）上，流水线能把非法 JSON、重复行和业务校验失败行全部隔离进 Quarantine 并精确对账，保留并标记 389 条迟到事件归入正确业务日；同一套 YAML 数据契约同时驱动转换隔离和 8 张表 107 项质量门禁；同时通过 `ops.pipeline_runs`、`ops.ingest_watermarks` 和 `ops.pending_changes` 实现了运行追踪、Landing 到 Gold 的端到端增量与日期回填，配合 61 个 `pytest` 测试和 Streamlit 看板完成闭环。目前它故意定位在单机可复现，后续会在下一阶段做千万级压测和 Spark / 流式扩展。”
 
 ### 1.2 2 分钟版本（面试官让“详细介绍一下 DataPulse”）
 
@@ -20,9 +20,9 @@
 > 1. **Landing → Bronze**：原始层有维度 CSV、事件 JSONL 和订单 CSV，按落地日期 `dt=` 分区。`datapulse ingest` 逐行容错解析 JSON，把格式损坏的行送入 `parse_errors.parquet`，其余字段原样保存为字符串写进 ZSTD 压缩的 Parquet，避免单条坏数据打断整批任务。
 > 2. **Bronze → Silver + Quarantine**：`datapulse transform` 用 `TRY_CAST` 做类型转换，并用一套 YAML 契约（[contracts/](../contracts/README.md)）把行级规则编译成 SQL 布尔表达式打标。不合格行进入隔离区 `silver.quarantine_*` 并带上逗号分隔的失败原因 `reasons`；合格行按主键做确定性去重（保留 `(landing_date, source_file, line_no)` 最早的一条），被淘汰的重复行同样进隔离区。这样原始行数恒等于 Silver 行数加隔离区行数，7 天基准运行下 39,379 条原始事件精确拆分为 38,905 条 Silver 和 474 条隔离（388 重复 + 10 非法 JSON + 76 业务校验失败），772 笔订单拆分为 759 条 Silver（676 支付 + 83 取消）和 13 条隔离。
 > 3. **Silver → Gold + 看板**：`datapulse gold` 执行 `sql/gold/` 下的 4 个独立 SQL 模型，产出 `daily_metrics`、`funnel_daily`、`retention_cohort` 和 `hourly_metrics`，口径严格区分 `event_date`、`order_date` 和 `paid_date`（全部显式换算到 `Asia/Shanghai`）。随后 `datapulse quality` 用同一份 YAML 契约对 4 张 Silver 和 4 张 Gold 表做 107 项检查，阻断级失败直接返回退出码 1。Streamlit 看板只读 Gold 表和质量报告 JSON，与上游解耦。
-> 4. **编排、增量与可验证性**：我在 DuckDB 的 `ops` schema 中实现了 `ops.pipeline_runs` 记录每次串联运行的 `run_id`、阶段耗时与错误摘要，以及 `ops.ingest_watermarks` 维护 Landing 到 Bronze 的按源水位线，支持 `datapulse run --incremental` 幂等空跑与 `datapulse backfill` 历史日期范围回填（水位线只进不退）。整个项目配了 56 个 `pytest` 测试和 `ruff` 检查，以及已在 GitHub Actions 远端跑通的 CI 工作流。
+> 4. **编排、增量与可验证性**：我在 DuckDB 的 `ops` schema 中实现了 `ops.pipeline_runs` 记录每次串联运行的 `run_id`、阶段耗时与错误摘要，`ops.ingest_watermarks` 维护 Landing 到 Bronze 的按源水位线，`ops.pending_changes` 传递端到端增量待处理的落地分区与业务日期，支持 `datapulse run --incremental` 幂等空跑与 `datapulse backfill` 历史日期范围回填（水位线只进不退）。Silver 按落地日期分区、Gold 按业务日期/队列分区，无新分区时 transform/gold 为 no-op；有变化时只重算受影响窗口。整个项目配了 61 个 `pytest` 测试和 `ruff` 检查，以及已在 GitHub Actions 远端跑通的 CI 工作流。
 >
-> **关于目前的边界**：当前增量与按分区替换只落在了 Landing → Bronze 阶段，Silver 和 Gold 仍从 Bronze 全量重建；失败重试和 Prefect/Dagster 调度也还在后续计划中。我做这些取舍是因为在几万行本地规模下先打磨好建模、口径对账和质量门禁，比过早引入重型调度和分布式框架更有实质工程价值。”
+> **关于目前的边界**：端到端增量已经落地，但不是 CDC/upsert：去重仍保留最早落地记录；`retention_cohort` 因首购队列和最大支付日的全局依赖，每次订单变化完整计算 SQL 后按队列逐行比较、只重写变化队列；维度小表仍全量刷新；失败重试和 Prefect/Dagster 调度还在后续计划中。默认 `datapulse run` 仍保留全量重建作为回滚入口。我做这些取舍是因为在几万行本地规模下先打磨好建模、口径对账、质量门禁和可证明等价的增量边界，比过早引入重型调度和分布式框架更有实质工程价值。”
 
 ---
 
@@ -42,7 +42,7 @@
 #### Q2：为什么选 DuckDB + Parquet 而不是一开始就上 Hive / Spark / ClickHouse？后续数据量大了怎么演进？
 **参考答案**：
 - **当前选型理由**：
-  1. **零运维本地可复现**：作品集的核心目标是任何人 clone 后不依赖 Docker/Hadoop 集群就能运行全流程与 56 个测试。DuckDB 作为嵌入式分析引擎直接查询 ZSTD 压缩的 Parquet，支持窗口函数、`AT TIME ZONE`、CTE 和事务性元数据表。
+  1. **零运维本地可复现**：作品集的核心目标是任何人 clone 后不依赖 Docker/Hadoop 集群就能运行全流程与 61 个测试。DuckDB 作为嵌入式分析引擎直接查询 ZSTD 压缩的 Parquet，支持窗口函数、`AT TIME ZONE`、CTE 和事务性元数据表。
   2. **计算与存储解耦**：底层数据依然是标准分区 Parquet（`events/dt=YYYY-MM-DD/`），DuckDB 只通过 `CREATE OR REPLACE VIEW ... read_parquet(...)` 暴露视图。
   3. **规模匹配**：当前参考运行约 3.94 万条事件，DuckDB 在单机毫秒/秒级就能完成端到端构建与质量校验，引入 Spark 反而只有 JVM 启动开销。
 - **扩展路径（已规划在 M4，尚未实施）**：当事件规模上升到千万/亿级或需要流式接入时，Landing/Bronze 可以迁移到对象存储（如 S3/MinIO）+ Kafka/Redpanda，计算引擎替换为 PySpark / Flink；由于 `sql/gold/` 的逻辑和 `contracts/*.yaml` 契约已经标准化，核心口径和校验规则可以平滑迁移，避免推倒重来。
@@ -156,27 +156,27 @@
 - **单调水位线**：`_compute_watermarks()` 规定只有 `mode == "full"`、原无水位线或 `candidate > prev` 时才更新水位线。例如当前水位线是 `2026-12-28`，执行 `datapulse backfill --start-date 2026-12-22 --end-date 2026-12-24` 时，只替换 `12-22 ~ 12-24` 三个日期分区，水位线依然保持 `2026-12-28` 不倒退；之后运行 `datapulse run --incremental` 不会重复拉取旧分区。
 - **`parse_errors.parquet` 按 `(source, landing_date)` 维护**：`_merge_parse_errors()` 在增量或回填模式下读取已有 `parse_errors.parquet`，剔除本次处理日期对应的旧错误行，保留其他日期和其他源的错误行，再与本次新错误合并排序后原子替换。这样反复回填同一天也不会导致解析错误翻倍。
 
-#### Q14：为什么只做了 Landing → Bronze 增量，Silver 和 Gold 还是全量重建？如果要改成端到端增量怎么设计？
+#### Q14：端到端 Silver/Gold 增量怎么设计？当前实现到什么程度？
 **参考答案**：
-- **为什么当前只做到 Bronze**：Silver 需要跨天全局主键去重、引用完整性检查和隔离区维护，Gold 中的 `retention_cohort` 依赖用户跨多天的“窗口内首次支付日”，而迟到事件可能跨越 `1–3` 天落地，在几万行级别全量重建 Silver/Gold 只需几百毫秒，现阶段全量重建最简单也最不容易引入跨天状态不一致 Bug。
-- **未来端到端增量改造思路**：
-  1. **Silver**：按 `event_date` / `order_date` 分区存储；每次只重算“受新/回填 Landing 分区影响到的业务日期窗口（例如 `min_affected_date` 往后推 3 天）”+ 结合主键分区覆盖或 DuckDB/Delta/Iceberg `MERGE`。
-  2. **Gold**：`daily_metrics`、`funnel_daily`、`hourly_metrics` 可按受影响的业务日期集合做“删除对应日期分区并重算写入”；`retention_cohort` 因受首购日及观测窗口影响，需要追踪受影响用户的最早首购日或局部重算受影响队列。
+- **变更传递**：`ingest` 成功后把新增/替换的 `events`/`orders` 落地日期写入 `ops.pending_changes`（全量 ingest 写 `*` 要求下游全量重建）；`transform` 消费后把受影响的 Gold 业务日期写回，`gold` 消费后清理。记录在 `warehouse.duckdb` 中，跨目录重建保留。
+- **Silver**：事实和隔离区按 `landing_date` 分区，维度小表全量重建。脏集合从待处理落地日期开始，再合并维度键集合变化影响的 orders/events、订单合法 `order_id` 集合对称差影响的事件，以及按主键向更晚落地分区传播的重复键闭包。对每个脏分区，用“脏分区行 + 同主键在全部分区的行”执行与全量相同的契约评分和全局 `ROW_NUMBER` 去重，只写出该分区的合法行与隔离区；先写 staging、替换前备份、失败回滚。
+- **Gold**：`daily_metrics` 用旧/新 Silver 行的 `event_date ∪ order_date ∪ paid_date`，`funnel_daily` 用 `event_date`，`hourly_metrics` 用 `event_date ∪ paid_date` 作为受影响日期；仍执行 `sql/gold/*.sql` 同一套 SQL，只向基础 Silver 读取注入日期谓词，只写受影响日期分区。迟到 1–3 天不是硬编码窗口，旧/新行的真实业务日期全部进入集合。`retention_cohort` 的首购日与最大支付日是全局依赖，所以每次订单变化完整计算 SQL，再按 `cohort_date` 逐行比较只写变化队列（“全局计算、按队列增量写回”，不是聚合层完全增量）。
+- **无变更与回填**：无新增 Landing 分区时 transform/gold 记录 `mode=incremental, noop=true`、不重写文件，`ops.pipeline_runs` 状态仍为 success；回填只替换目标落地日期区间的 Bronze，下游只重写目标落地分区及其真实业务日期窗口。`datapulse run` 默认仍全量重建。设计取舍与风险记录在 [ADR 0002](ADR/0002-incremental-silver-gold.md)，端到端测试在 [tests/test_incremental_end_to_end.py](../tests/test_incremental_end_to_end.py)。
 
 ---
 
 ### 六、测试、CI、看板、性能与安全
 
-#### Q15：项目有 56 个测试，怎么测 SQL 口径和 Streamlit 看板的？怎么避免“拿错的 SQL 测错的 SQL”？
+#### Q15：项目有 61 个测试，怎么测 SQL 口径和 Streamlit 看板的？怎么避免“拿错的 SQL 测错的 SQL”？
 **参考答案**：
-- 测试覆盖分布在 8 个文件（`tests/test_*.py`）：
+- 测试覆盖分布在 9 个文件（`tests/test_*.py`）：
   - **独立对账而非复用代码**：在 [tests/test_gold.py](../tests/test_gold.py) 中，测试不调用 `sql/gold/` 的查询字符串，而是用独立手写的汇总 SQL 和 Silver 表直接核对（例如日指标 GMV 对 `silver.orders`、漏斗对全局会话严格递进过滤和 `manifest["orders"]["paid_rows"]`、留存对 `first_paid` 和 `D0=100%`），形成交叉验证。
-   - **故障注入与门禁测试**：[tests/test_pipeline.py](../tests/test_pipeline.py) 的 `test_quality_gate_fails_when_silver_is_tampered` 会复制一份重复的 Silver events Parquet 并替换视图，重新运行质量评估后验证 `event_id_unique` 失败、报告变为 FAIL；[tests/test_pipeline_run.py](../tests/test_pipeline_run.py) 进一步通过 CLI 验证质量门禁失败时 `datapulse run` 退出码为 1；[tests/test_incremental.py](../tests/test_incremental.py) 覆盖增量与全量等价、非法参数零副作用与读取/校验失败时不推水位线。
+   - **故障注入与门禁测试**：[tests/test_pipeline.py](../tests/test_pipeline.py) 的 `test_quality_gate_fails_when_silver_is_tampered` 会复制一份重复的 Silver events Parquet 并替换视图，重新运行质量评估后验证 `event_id_unique` 失败、报告变为 FAIL；[tests/test_pipeline_run.py](../tests/test_pipeline_run.py) 进一步通过 CLI 验证质量门禁失败时 `datapulse run` 退出码为 1；[tests/test_incremental.py](../tests/test_incremental.py) 覆盖增量与全量等价、非法参数零副作用与读取/校验失败时不推水位线；[tests/test_incremental_end_to_end.py](../tests/test_incremental_end_to_end.py) 验证无变更不重写、异步到达与维度刷新后与全量逐行等价、回填只影响目标窗口、跨分区重复不重复计数，以及质量/CLI 元数据正确。
   - **看板自动化测试**：[tests/test_dashboard.py](../tests/test_dashboard.py) 使用 `streamlit.testing.v1.AppTest` 模拟用户打开看板、修改日期筛选器以及数据库缺失时的友好报错，确保 UI 代码变更不会破坏渲染。
 
 #### Q16：GitHub Actions CI 配置了什么？`ruff` 和 `pydantic` 起什么作用？
 **参考答案**：
-- [../.github/workflows/ci.yml](../.github/workflows/ci.yml) 配置了在 `push` 和 `pull_request` 时于 `ubuntu-latest` + Python 3.12 环境下安装 `.[dev,dashboard]`，依次运行 `ruff check .` 和 `pytest`。仓库已推送至 GitHub，**首次远端 CI 运行已通过**（`lint-and-test` 作业成功，覆盖 56 个 `pytest` 用例与 `ruff check .`）。
+- [../.github/workflows/ci.yml](../.github/workflows/ci.yml) 配置了在 `push` 和 `pull_request` 时于 `ubuntu-latest` + Python 3.12 环境下安装 `.[dev,dashboard]`，依次运行 `ruff check .` 和 `pytest`。仓库已推送至 GitHub，**此前 56 个测试版本已在远端 CI 运行通过**；本次新增到 61 个测试后，本地已通过 `ruff check .` 与全量 `pytest`，推送后由同一工作流验证。
 - `ruff` 统一代码风格与常见静态缺陷检查（`E`, `F`, `I`, `UP`, `B`）；`pydantic` 在 `quality/models.py` 和 `runs.py` 中对 YAML 契约和运行结果做强 Schema 校验，把配置错误拦在解析阶段而不是运行半途。
 
 #### Q17：看板为什么只读 Gold 和报告文件？目前的性能瓶颈在哪里？
@@ -208,12 +208,12 @@
 ### 陷阱 2：“几万条数据用 DuckDB 单机跑，这能算大数据项目吗？”
 - **千万别这样答**：“我虽然本地只跑了 4 万条，但架构已经支持千万级甚至 PB 级分布式处理了。”
 - **诚实且加分的答法**：
-  > “从数据体量来看，它目前确实是本地单机中小规模（7 天参考运行约 3.94 万条事件），并不是真正的分布式生产大数据。我现阶段故意没有上 Hadoop/Spark 集群，是因为学生作品集如果只靠 Docker 拉起几个服务跑 WordCount 或简单 ETL，面试时往往经不起数据质量、口对账和幂等回填的追问。我先用 DuckDB + Parquet 把分层模型、确定性去重、迟到归属、YAML 质量门禁、增量水位线与单调回填这些**和引擎无关的数据工程核心问题**做扎实、写成 56 个可验证测试；下一阶段（M4）再在此基础上做 10 万到 1000 万级基准测试和 Spark/Kafka 迁移。”
+  > “从数据体量来看，它目前确实是本地单机中小规模（7 天参考运行约 3.94 万条事件），并不是真正的分布式生产大数据。我现阶段故意没有上 Hadoop/Spark 集群，是因为学生作品集如果只靠 Docker 拉起几个服务跑 WordCount 或简单 ETL，面试时往往经不起数据质量、口对账和幂等回填的追问。我先用 DuckDB + Parquet 把分层模型、确定性去重、迟到归属、YAML 质量门禁、端到端增量水位线与单调回填这些**和引擎无关的数据工程核心问题**做扎实、写成 61 个可验证测试；下一阶段（M4）再在此基础上做 10 万到 1000 万级基准测试和 Spark/Kafka 迁移。”
 
 ### 陷阱 3：“你做了增量和回填，那 Silver/Gold 也做增量了吗？有失败重试和调度器吗？”
 - **千万别这样答**：“全链路都支持增量了，还能自动重试调度。”
 - **诚实且加分的答法**：
-  > “没有，目前增量摄取（`ops.ingest_watermarks`）和日期范围回填（`datapulse backfill`）**只落在了 Landing → Bronze 阶段**；downstream 的 Silver 和 Gold 每次还是从 Bronze 全量重建的。同时，当前是通过 `datapulse run` 做四阶段串联和 `ops.pipeline_runs` 记录状态，失败会立即阻断退出码 1，但还没有实现自动重试策略，也没有接入 Prefect 或 Dagster 调度器——这些都明确列在路线图 M3 的后续待办里。现阶段全量重建 Silver/Gold 只要几百毫秒，我优先确保了正确性和重跑幂等，等规模上来后再改造成按业务日分区增量重写。”
+  > “增量已经做到端到端：`ops.ingest_watermarks` 驱动 Landing → Bronze，`ops.pending_changes` 把脏落地分区传给 Silver、再把受影响的业务日期传给 Gold。Silver 按落地日期分区，处理维度/订单引用依赖和跨分区重复键闭包；Gold 的日期集市按受影响业务日重写，`retention_cohort` 因为首购队列和最大支付日是全局依赖，目前是完整计算 SQL 后按队列逐行比较、只重写变化队列。默认 `datapulse run` 仍保留全量重建。还没有实现失败自动重试、Prefect/Dagster 调度和 CDC/upsert 冲突合并；这些边界在 ADR 0002 和路线图里都明确列着，我不会把 retention 的全局计算说成聚合层完全增量。”
 
 ### 陷阱 4：“为什么自己写 YAML 质量引擎，而不用 Great Expectations 或 dbt tests？”
 - **千万别这样答**：“Great Expectations 太差了，我的引擎比它更强大。”
@@ -233,7 +233,7 @@
 ### 陷阱 7：“GitHub Actions CI 已经跑绿了吗？有没有做过千万级性能测试？”
 - **千万别这样答**：“CI 全绿了，千万级也能秒级跑完。”
 - **诚实且加分的答法**：
-   > “CI 方面，`.github/workflows/ci.yml` 已推送到 GitHub 并实际运行通过：`ruff check .` 和 56 个 `pytest` 测试在 `ubuntu-latest` 上全部成功。但千万级性能基准测试是 M4 里程碑的任务，目前只用 7 天约 4 万事件做过参考运行，没有用千万级真实运行数字支撑性能结论，所以简历和介绍里我只写本地可复现的实际数字。”
+   > “CI 方面，`.github/workflows/ci.yml` 已推送到 GitHub，此前 56 个测试版本在 `ubuntu-latest` 上实际运行通过；本次扩展到 61 个测试后本地已通过 `ruff check .` 与全量 `pytest`，推送后由同一工作流验证。但千万级性能基准测试是 M4 里程碑的任务，目前只用 7 天约 4 万事件做过参考运行，没有用千万级真实运行数字支撑性能结论，所以简历和介绍里我只写本地可复现的实际数字。”
 
 ---
 

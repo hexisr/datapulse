@@ -47,14 +47,14 @@ flowchart LR
 | --- | --- | --- | --- |
 | Landing | `data/raw/` | 原始 JSONL/CSV + 生成 manifest | 不做解析或清洗 |
 | Bronze | `data/warehouse/bronze/` | 可解析的原始内容（统一为字符串）+ 落地日期、来源文件、行号、入库时间；非法行进入 `parse_errors` | 不做业务规则判断 |
-| Silver | `data/warehouse/silver/` | 类型化、通过契约校验、按主键去重后的事实与维度；迟到标记、自然日派生列 | 不做业务聚合 |
-| Quarantine | `data/warehouse/silver/quarantine/` | 未通过校验/重复/解析失败的行 + 原因 | 不参与业务指标 |
-| Gold | `data/warehouse/gold/` | 按统一口径聚合的 4 张指标表（SQL 模型见 `sql/gold/`） | 不直接读取 Landing；不重复实现业务规则 |
+| Silver | `data/warehouse/silver/` | 类型化、通过契约校验、按主键去重后的事实与维度；事实按 `landing_date` 分区，迟到标记、自然日派生列 | 不做业务聚合 |
+| Quarantine | `data/warehouse/silver/quarantine/` | 未通过校验/重复/解析失败的行 + 原因，按 `landing_date` 分区 | 不参与业务指标 |
+| Gold | `data/warehouse/gold/` | 按统一口径聚合的 4 张指标表（SQL 模型见 `sql/gold/`）；日期集市按业务 `date` 分区，留存按 `cohort_date` 分区 | 不直接读取 Landing；不重复实现业务规则 |
 | 看板 | Streamlit 运行时（`src/datapulse/dashboard/app.py`） | 只读 Gold 指标表 + 质量报告 | 不直接读取 Silver/Landing |
 | 报告 | `data/reports/quality/` | 机器可读 JSON 与人工可读 Markdown | 不是数据源 |
-| 运行元数据与水位线 | `data/warehouse.duckdb`（`ops.pipeline_runs`、`ops.ingest_watermarks`） | 每次 `datapulse run` / `backfill` / 单阶段命令的 `run_id`、状态、UTC 起止时间、耗时、摘要 JSON 与错误；以及 `events` / `orders` 的 `landing_date` 水位线与 UTC 更新时间 | 不参与业务聚合；不放进 Parquet 目录 |
+| 运行元数据、水位线与增量状态 | `data/warehouse.duckdb`（`ops.pipeline_runs`、`ops.ingest_watermarks`、`ops.pending_changes`、`ops.stage_modes`） | 每次 `datapulse run` / `backfill` / 单阶段命令的 `run_id`、状态、UTC 起止时间、耗时、摘要 JSON 与错误；`events` / `orders` 的 `landing_date` 水位线；跨阶段待处理的脏分区/业务日期与最近一次阶段模式 | 不参与业务聚合；不放进 Parquet 目录 |
 
-所有 Parquet 文件由 DuckDB 视图暴露：`bronze.*`、`silver.*`、`silver.quarantine_*`、`gold.*`。全量模式下的 `ingest` 与每次 `transform`、`gold` 各自重建 `data/warehouse/{bronze,silver,gold}/` 下的 Parquet 目录并通过 `CREATE OR REPLACE VIEW` 刷新视图；增量或回填模式下的 `ingest` 仅新增或替换目标日期的 Bronze Parquet 分区、刷新维度表并按日期维护 `parse_errors.parquet`。这些操作都不会删除 `warehouse.duckdb` 或 `ops` schema，因此 `ops.pipeline_runs` 与 `ops.ingest_watermarks` 跨目录重建保留。
+所有 Parquet 文件由 DuckDB 视图暴露：`bronze.*`、`silver.*`、`silver.quarantine_*`、`gold.*`。全量模式下的 `ingest` 与每次 `transform`、`gold` 各自重建 `data/warehouse/{bronze,silver,gold}/` 下的 Parquet 目录并通过 `CREATE OR REPLACE VIEW` 刷新视图；增量或回填模式下的 `ingest` 仅新增或替换目标日期的 Bronze Parquet 分区、刷新维度表并按日期维护 `parse_errors.parquet`。增量 `transform`/`gold` 只替换受影响的落地日期或业务日期/队列分区文件，视图通过 glob 重新注册；旧版单文件 Silver/Gold 布局仍可只读兼容，首次增量写入会回退一次全量重建以升级布局。这些操作都不会删除 `warehouse.duckdb` 或 `ops` schema，因此 `ops.pipeline_runs`、`ops.ingest_watermarks`、`ops.pending_changes` 与 `ops.stage_modes` 跨目录重建保留。
 
 ## 3. 关键设计决策
 
@@ -109,7 +109,7 @@ Quarantine = 业务校验失败 + 重复移除 + 解析失败
 
 ### 3.7 Gold 层用独立 SQL 模型表达指标口径
 
-- 4 张 Gold 表各对应 `sql/gold/` 下一个 SQL 文件：`daily_metrics`、`funnel_daily`、`retention_cohort`、`hourly_metrics`。`datapulse gold` 重建 Gold Parquet 并把它们注册为 `gold.*` 视图，可独立于上游重跑。
+- 4 张 Gold 表各对应 `sql/gold/` 下一个 SQL 文件：`daily_metrics`、`funnel_daily`、`retention_cohort`、`hourly_metrics`。`datapulse gold` 重建 Gold Parquet 并把它们注册为 `gold.*` 视图，可独立于上游重跑。Gold SQL 是唯一口径来源：增量模式通过向基础 Silver 读取注入日期谓词复用同一 SQL，不复制第二套指标逻辑。
 - 收入按 `paid_date` 归属，流量与漏斗按 `event_date` 归属；只统计已支付订单，取消单只进入创建/取消口径。完整定义与边界见 [METRICS.md](METRICS.md)。
 - 漏斗用会话级严格顺序（会话必须依次经过上一阶段），避免用户级重复计数；留存采用“数据窗口内首次支付日”队列的复购留存，仅输出可观测的 D0–D7 偏移。
 - Gold 也有自己的 YAML 契约与对账测试：测试独立重算日汇总、漏斗、队列留存、小时汇总并与 Gold 结果逐项核对，防止指标口径与 SQL 实现漂移。
@@ -137,7 +137,15 @@ Quarantine = 业务校验失败 + 重复移除 + 解析失败
 - **增量与幂等 no-op**：全量模式重建 Bronze 并把两路水位线重置为各自 Landing 最大 `landing_date`；增量模式保留既有 Bronze，仅处理 `dt > watermark_date` 的 Landing 分区（无水位线时处理全部），且当没有新分区时跳过 Parquet 重写与水位线更新（严格幂等 no-op）。
 - **部分模式下的维度与 `parse_errors` 维护**：非 no-op 的增量/回填模式仍会刷新 `users` / `products` 维度表，并按 `(source, landing_date)` 替换已处理日期的 `bronze/parse_errors.parquet` 行、保留未处理日期与其他 source 的行，重复回填同一范围不会累积重复解析错误。
 - **回填与水位线单调性**：回填模式仅处理 `start_date <= dt <= end_date`（含端点，不受水位线限制）的 Landing 分区并替换对应 Bronze 分区，其他日期分区保持不动；水位线只能前进不能后退（仅当处理到更晚日期或原本无水位线时推进，回填历史日期不降低水位线）。
-- **编排集成与边界**：`datapulse run --incremental` 将增量标志传入 `run_pipeline`，`datapulse backfill --start-date ... --end-date ...` 以回填模式串联运行 `ingest → transform → gold → quality`，四阶段继续共享同一 `run_id` 写入 `ops.pipeline_runs` 并失败即停。**需明确的是：当前增量与分区替换仅实现在 Landing → Bronze 层，Silver 与 Gold 仍从 Bronze 全量重建，尚未实现端到端增量存储。**
+- **编排集成与边界**：`datapulse run --incremental` 将增量标志传入 `run_pipeline`，`datapulse backfill --start-date ... --end-date ...` 以回填模式串联运行 `ingest → transform → gold → quality`，四阶段继续共享同一 `run_id` 写入 `ops.pipeline_runs` 并失败即停。增量与回填模式下 transform/gold 走增量刷新；默认 `datapulse run` 仍为全量重建。端到端增量设计见 3.11 与 [ADR 0002](ADR/0002-incremental-silver-gold.md)。
+
+### 3.11 端到端增量刷新（Silver/Gold 增量模型）
+
+- **变更队列**：`ops.pending_changes(stage, dataset, partition_value, recorded_at)` 保存在 `warehouse.duckdb`。ingest 成功后为 transform 写入新增/替换的 `events`/`orders` `landing_date`（全量 ingest 写 `('*','*')` 要求下游全量重建）；transform 成功后写出受影响的 Gold 业务日期/队列标记；gold 消费后清理。只有输出文件成功提交后才清理，失败保留待处理记录以支持重跑修复。`ops.stage_modes` 记录最近一次 stage 模式，供 CLI 默认选择增量或全量。
+- **Silver 分区与依赖闭包**：Silver events/orders 及隔离区按 `landing_date` 分区，维度小表全量重建。transform 增量先以变更落地日期为种子，再合并：维度键集合变化所影响的 orders/events 落地分区；订单合法 `order_id` 集合对称差所影响的事件落地分区；以及按主键向更晚落地分区传播的重复键闭包。对每个脏落地分区，评分与去重针对“脏分区行 + 同主键在所有落地分区的行”执行与全量相同的契约 SQL 和 `ROW_NUMBER() OVER (PARTITION BY pk ORDER BY landing_date, source_file, line_no)`，只写出该落地分区的合法行与隔离区（无效、重复、解析失败）。替换文件前先备份旧文件，失败回滚并恢复视图。
+- **Gold 刷新**：`daily_metrics` 受影响日期 = 旧/新 Silver 行的 `event_date ∪ order_date ∪ paid_date`；`funnel_daily` = `event_date`；`hourly_metrics` = `event_date ∪ paid_date`。迟到事件不设硬编码窗口：落地分区重算后，旧/新行的真实业务日期全部进入受影响集合（生成器当前注入 1–3 天迟到，因此会自然覆盖目标落地日及更早 1–3 天）。Gold SQL 通过向 `FROM silver.events` / `FROM silver.orders` 注入日期谓词执行，只写受影响日期分区；日期消失时删除旧分区。`retention_cohort` 的首购队列与最大支付日依赖全量支付订单：只要订单 Silver 分区被重算就执行完整 retention SQL，再按 `cohort_date` 与已有文件逐行比较，只写变化队列并删除过期队列文件。
+- **无变更 no-op**：transform 无待处理行时返回 `mode='incremental', noop=True`，不重写 Silver；gold 无待处理行同理。`ops.pipeline_runs` 中阶段仍为 `status='success'`，摘要保留 `mode`/`noop` 及重写分区列表；quality 阶段仍执行。默认 `datapulse run` 全量路径不使用增量标志。
+- **回填与兼容性**：`datapulse backfill` 先替换目标落地日期区间的 Bronze（两个 source 都按区间替换，因此区间内 events/orders 落地分区都会进入 Silver 脏集合），下游 Gold 再按实际旧/新业务日期刷新；目标窗口之外的分区不重写。视图名、列与质量契约引用保持 `silver.*` / `gold.*` 不变；旧单文件布局可读，首次增量写入会回退全量重建。边界与风险（retention 全局计算、维度小表全量刷新、依赖闭包保守、无 CDC/upsert、文件级提交非事务、失败重试/调度未实现）详见 ADR 0002。
 
 ## 4. 当前测试覆盖
 
@@ -146,15 +154,16 @@ Quarantine = 业务校验失败 + 重复移除 + 解析失败
 - 端到端：`generate → ingest → transform → gold → quality` 的精确对账、迟到标记、只保留合法行、重复重建结果一致、CLI 全流程、篡改 Silver 后门禁失败。
 - 编排与运行元数据：`datapulse run` 成功路径与四阶段共享 `run_id`、阶段异常即时阻断、质量门禁阻断与 `warn` 放行、单阶段 CLI 与非管道命令行为区分、重复运行无主键冲突且数值稳定（`tests/test_pipeline_run.py`）。
 - 增量摄取与回填：`ops.ingest_watermarks` 建表与抗目录重建、增量分区过滤与幂等 no-op、跨源异步到达、增量结果与完整全量重建等价、历史回填不退水位线与 `parse_errors` 按日期防重、非法参数拒绝与中途中止无副作用、`datapulse ingest --incremental` / `run --incremental` / `backfill` 成功与失败路径（`tests/test_incremental.py`）。
+- 端到端增量（`tests/test_incremental_end_to_end.py`）：无新分区时 Silver/Gold 文件 mtime 不变、transform/gold no-op 与 CLI/`ops.pipeline_runs` 元数据及质量状态；events/orders 异步到达后事件重新校验；最终 Silver events/orders、隔离区与 4 张 Gold 表同全量重建逐行一致；回填只改目标窗口且重复执行幂等；维度新增用户后历史孤儿行重新校验；跨落地分区重复投递保留最早记录且不重复计数。
 - Gold：每日/漏斗/留存/小时指标与独立 SQL 重算逐项对账；形成 107 项质量检查（4 张 Silver + 4 张 Gold）。
-- 看板：AppTest 渲染核心指标、日期筛选、缺失数据库错误提示；当前共 56 个测试。
+- 看板：AppTest 渲染核心指标、日期筛选、缺失数据库错误提示；当前共 61 个测试。
 
 ## 5. 已知边界（会被面试官追问，提前准备）
 
-1. **Silver / Gold 仍从 Bronze 全量重建**：M3b 已落地 Landing → Bronze 增量摄取（`ops.ingest_watermarks`）、日期范围回填及 `datapulse run --incremental` / `datapulse backfill` 编排，但 `transform_warehouse` 与 `build_gold` 仍每次全量重建 Silver 与 Gold，尚未实现端到端增量存储。
+1. **增量不是 CDC/upsert，且 retention 只做增量写回**：Silver/Gold 已按落地日/业务日（留存按队列）分区刷新，去重仍是最早落地记录胜出；`retention_cohort` 每次订单变化完整计算 SQL 后按队列对比只重写变化文件；维度小表仍全量刷新；依赖闭包保守时可能多重写分区；旧单文件布局首次增量会回退全量重建。默认 `datapulse run` 全量路径保留，详见 [ADR 0002](ADR/0002-incremental-silver-gold.md)。
 2. 质量引擎是行级规则 + `min_rows`；Gold 指标对账目前通过测试独立重算验证，尚未做成通用质量规则。新鲜度、行数异常与通用跨表对账在 M3 后续扩展。
 3. 隔离区保留业务列与原因，只有解析失败的行保留 `raw_line`；不是完整的原始字节重放系统。
 4. 仍是单机 DuckDB；千万级/流式扩展在 M4 用 Spark/Flink 对比并记录基准。
-5. M3 已补充 `datapulse run` / `backfill` CLI 串联执行与 GitHub Actions CI 工作流（`ruff check .` + `pytest`）；CI 已在 GitHub Actions 远端运行通过。失败重试、Prefect/Dagster 调度、告警通知与容器部署仍在后续范围。
+5. M3 已补充 `datapulse run` / `backfill` CLI 串联执行、端到端增量刷新与 GitHub Actions CI 工作流（`ruff check .` + `pytest`）；CI 已在 GitHub Actions 远端运行通过。失败重试、Prefect/Dagster 调度、告警通知与容器部署仍在后续范围。
 6. 漏斗按 `event_date + session_id` 定义；如果真实业务会话跨越午夜，需要先定义会话归属日（如按会话开始日或最晚事件日）并在 Silver 中派生 `session_date`，当前合成数据保证会话不跨天并有测试断言。
 7. Gold 留存为购买队列留存；没有活跃留存或登录留存，也未处理多商品订单、退款与币种。

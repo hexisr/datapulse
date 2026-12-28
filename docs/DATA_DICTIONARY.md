@@ -120,7 +120,7 @@ data/raw/
 
 ## 7. Bronze 层
 
-位于 `data/warehouse/bronze/`，全部为 Parquet（ZSTD），由 `datapulse ingest` 全量重建。
+位于 `data/warehouse/bronze/`，全部为 Parquet（ZSTD）。默认 `datapulse ingest` 全量重建，`--incremental` / 日期范围回填只新增或替换目标日期分区并刷新维度表。
 
 | 文件 | 内容 |
 | --- | --- |
@@ -138,7 +138,7 @@ data/raw/
 
 ## 8. Silver 层
 
-位于 `data/warehouse/silver/`，由 `datapulse transform` 全量重建，是后续 Gold 与看板的唯一可信输入。
+位于 `data/warehouse/silver/`，是后续 Gold 与看板的唯一可信输入。默认 `datapulse transform` 全量重建；增量模式只刷新受影响的落地日期分区（事实与隔离区按 `YYYY-MM-DD` 分区），维度小表仍全量刷新。
 
 ### silver.users
 
@@ -165,7 +165,7 @@ data/raw/
 
 ### 隔离区
 
-路径：`silver/quarantine/events.parquet`、`silver/quarantine/orders.parquet`；DuckDB 视图为 `silver.quarantine_events`、`silver.quarantine_orders`。
+路径：`silver/quarantine/events/YYYY-MM-DD/part-00000.parquet`、`silver/quarantine/orders/YYYY-MM-DD/part-00000.parquet`（旧单文件布局 `silver/quarantine/events.parquet`、`orders.parquet` 仍可只读兼容）；DuckDB 视图为 `silver.quarantine_events`、`silver.quarantine_orders`。
 
 - 列 = 对应 Silver 业务列（去掉 `ingested_at`）+ `reasons` + `raw_line`。
 - `reasons`：逗号分隔的失败检查名；重复记录单独标记为 `duplicate_event_id` / `duplicate_order_id`；无法解析的事件标记为 `malformed_json`（解析坏行通过 `raw_line` 保留原文）。

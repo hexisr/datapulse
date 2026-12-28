@@ -4,7 +4,7 @@
 
 > 端到端电商数据管道与指标平台 —— 面向数据工程 / 数据开发岗位的开源作品集项目
 
-> 状态：**M0–M2 完成，M3 进行中，M5 求职文档已补齐（演示视频与最终打磨待完成）**。本地已可运行 `generate → datapulse run / backfill → dashboard`：合成数据生成、Bronze/Silver/Gold 分层、Landing→Bronze 增量摄取与水位线（`ops.ingest_watermarks`）、日期范围回填（`datapulse backfill`）、数据质量契约与隔离区、指标集市、`ops.pipeline_runs` 运行元数据、Streamlit 看板与 GitHub Actions CI 工作流均已落地（GitHub Actions 远端 CI 已运行通过）；当前 Silver 与 Gold 仍从 Bronze 全量重建，端到端 Silver/Gold 增量存储、失败重试与 Prefect/Dagster 调度将在 M3 后续推进；面试问答、演示脚本与简历要点已整理至 `docs/`，演示视频与最终打磨待完成。
+> 状态：**M0–M2 完成，M3 进行中，M5 求职文档已补齐（演示视频与最终打磨待完成）**。本地已可运行 `generate → datapulse run / backfill → dashboard`：合成数据生成、Bronze/Silver/Gold 分层、Landing→Bronze 增量摄取与水位线（`ops.ingest_watermarks`）、日期范围回填（`datapulse backfill`）、**端到端 Silver/Gold 增量刷新（按落地日期/业务日期分区，无变更 no-op）**、数据质量契约与隔离区、指标集市、`ops.pipeline_runs` 运行元数据、Streamlit 看板与 GitHub Actions CI 工作流均已落地（GitHub Actions 远端 CI 已运行通过）；失败重试与 Prefect/Dagster 调度仍待 M3 后续推进；面试问答、演示脚本与简历要点已整理至 `docs/`，演示视频与最终打磨待完成。
 
 ![DataPulse 数据驾驶舱](docs/images/dashboard.png)
 
@@ -66,10 +66,11 @@ datapulse generate --out data/raw --days 7 --sessions-per-day 2000 `
 # 一键串联运行 ingest → transform → gold → quality（共享 run_id，记录到 ops.pipeline_runs）
 datapulse run
 
-# 增量模式：仅摄取 dt > ops.ingest_watermarks 水位线的 Landing 分区，随后全量重建 Silver/Gold
+# 增量模式：仅摄取 dt > 水位线的 Landing 分区；无新分区时 transform/gold 也为 no-op，
+# 有新分区时只重算受影响的 Silver 落地分区与 Gold 业务日期窗口
 datapulse run --incremental
 
-# 日期范围回填：重算指定落地日期区间（含端点）的 Bronze 分区，并串联运行 transform → gold → quality
+# 日期范围回填：重算指定落地日期区间（含端点）的 Bronze 分区，并只刷新下游受影响窗口
 datapulse backfill --start-date 2026-12-22 --end-date 2026-12-24
 
 # 也可按阶段单独执行（同样会向 ops.pipeline_runs 写入单阶段运行记录）
@@ -79,9 +80,10 @@ datapulse ingest --incremental
 datapulse ingest --start-date 2026-12-22 --end-date 2026-12-24
 
 # Bronze → Silver（契约校验、去重、迟到标记、坏行/重复行隔离）
+# 最近一次 ingest 为增量/回填时默认走增量刷新；也可显式 --incremental；--full 强制全量
 datapulse transform
 
-# Silver → Gold（4 张指标集市表）
+# Silver → Gold（4 张指标集市表；默认跟随 transform 模式，同样支持 --incremental / --full）
 datapulse gold
 
 # 在 Silver + Gold 上复核质量；存在阻断级失败时退出码为 1
@@ -100,7 +102,9 @@ datapulse dashboard
 **增量与回填说明及当前限制**：
 - `ops.ingest_watermarks` 在 `warehouse.duckdb` 中按 `events` 与 `orders` 分别维护 `landing_date`（`dt=`）水位线，重建 `data/warehouse/` 目录不会清除水位线；`--incremental` 下无新分区时为幂等 no-op，不重写 Bronze 与水位线。
 - 日期范围回填（`datapulse ingest --start-date ... --end-date ...` 或 `datapulse backfill`）仅替换指定落地日期区间的 Bronze 分区并按 `(source, landing_date)` 维护 `parse_errors`，保留其他日期分区；回填旧日期不会降低水位线，处理到更晚日期时才会推进。
-- **边界限制**：当前增量与按分区替换仅实现在 **Landing → Bronze** 阶段；**Silver 与 Gold 仍从 Bronze 全量重建**，尚未实现端到端 Silver/Gold 增量存储。
+- **端到端增量**：通过 `ops.pending_changes` 传递待处理变更。Silver 事实/隔离区按落地日期分区，增量刷新会处理维度变化与订单有效性对事件引用的影响、跨分区重复主键闭包，再只重写脏落地分区；Gold 的 `daily_metrics` / `funnel_daily` / `hourly_metrics` 按受影响业务日期分区重写，`retention_cohort` 因首购队列是全局依赖而每次订单变化完整计算 SQL、但按队列逐行比较后只写变化分区。无新增/回填 Landing 分区时 `datapulse run --incremental` 的 transform/gold 阶段记录 `mode=incremental, noop=true`，状态仍为 `success`，不重写任何 Silver/Gold 文件。详见 [ADR 0002](docs/ADR/0002-incremental-silver-gold.md)。
+- **默认全量仍保留**：`datapulse run`（不带 `--incremental`）仍全量重建 Bronze/Silver/Gold，作为回滚与彻底重建入口；`datapulse backfill` 与 `--incremental` 走增量下游。
+- **诚实边界**：用户/商品维度小表在每次非 no-op ingest 时仍全量刷新；retention 是“全局计算、按队列增量写回”，不是聚合层面的完全增量；增量不做 CDC/冲突更新（最早落地记录胜出）；失败自动重试与 Prefect/Dagster 调度尚未实现。完整边界见 ADR。
 
 看板默认聚焦“首个有订单的日期 → 最后日期”（本次为 2026-12-22 ~ 12-28）；侧栏日期选择器可扩展到 12-19 ~ 12-21（迟到会话归属日）。
 
@@ -129,8 +133,9 @@ datapulse/
 │   ├── db.py             # DuckDB 连接、Parquet 视图
 │   ├── generate.py       # 合成数据生成
 │   ├── ingest.py         # 原始层 → Bronze
-│   ├── transform.py      # Bronze → Silver + 隔离区
-│   ├── gold.py           # Silver → Gold 指标集市
+│   ├── changes.py        # ops.pending_changes / ops.stage_modes 增量状态
+│   ├── transform.py      # Bronze → Silver + 隔离区（全量 / 按落地日增量）
+│   ├── gold.py           # Silver → Gold 指标集市（全量 / 按业务日或队列增量）
 │   ├── runs.py           # 串联编排与 ops.pipeline_runs 运行元数据
 │   ├── quality/          # 契约模型、SQL 编译、执行引擎、报告
 │   └── dashboard/app.py  # Streamlit 数据驾驶舱
@@ -138,6 +143,7 @@ datapulse/
 ├── contracts/            # 数据质量契约（YAML）与规则说明
 ├── tests/                # 单元、端到端、编排元数据、指标对账、看板测试
 ├── docs/                 # 章程、路线图、架构、数据字典、指标口径、求职材料、看板截图
+│   └── ADR/              # 设计决策记录（含 0002 端到端增量）
 ├── .streamlit/config.toml
 ├── data/                 # 本地数据（不入库，仅保留 .gitkeep）
 ├── pyproject.toml
@@ -167,8 +173,9 @@ datapulse/
 - [ ] M3：编排、增量、幂等与 CI（进行中）
   - [x] `ops.pipeline_runs` 运行元数据与 `datapulse run` 串联执行
   - [x] GitHub Actions CI 工作流（`ruff check .` + `pytest`；已在 GitHub Actions 远端运行通过）
-  - [x] Landing → Bronze 增量摄取与水位线（`ops.ingest_watermarks`）、日期范围回填（`datapulse backfill`）及 `datapulse run --incremental`（Silver/Gold 仍从 Bronze 全量重建）
-  - [ ] 端到端 Silver / Gold 增量存储、失败重试
+  - [x] Landing → Bronze 增量摄取与水位线（`ops.ingest_watermarks`）、日期范围回填（`datapulse backfill`）及 `datapulse run --incremental`
+  - [x] 端到端 Silver / Gold 增量刷新（按落地日期/业务日期分区，无变更 no-op；见 ADR 0002）
+  - [ ] 失败重试
   - [ ] Prefect 或 Dagster 本地编排集成
 - [ ] M4：Spark / 流式扩展与性能基准
 - [ ] M5：演示视频、架构图与面试材料（求职文档已补齐，演示视频与最终打磨待完成）

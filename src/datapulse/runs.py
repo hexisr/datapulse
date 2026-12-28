@@ -281,13 +281,20 @@ def run_transform_stage(
     db_path: Path = DEFAULT_DB_PATH,
     contracts_dir: Path = DEFAULT_CONTRACTS_DIR,
     *,
+    incremental: bool = False,
     run_id: str | None = None,
 ) -> StageRunResult:
     """Execute the transform stage and record metadata in ``ops.pipeline_runs``."""
     return _execute_stage(
         "transform",
         db_path,
-        lambda: (transform_warehouse(store_dir, db_path, contracts_dir), None, None),
+        lambda: (
+            transform_warehouse(
+                store_dir, db_path, contracts_dir, incremental=incremental
+            ),
+            None,
+            None,
+        ),
         run_id=run_id,
     )
 
@@ -297,13 +304,18 @@ def run_gold_stage(
     db_path: Path = DEFAULT_DB_PATH,
     sql_dir: Path = DEFAULT_GOLD_SQL_DIR,
     *,
+    incremental: bool = False,
     run_id: str | None = None,
 ) -> StageRunResult:
     """Execute the gold stage and record metadata in ``ops.pipeline_runs``."""
     return _execute_stage(
         "gold",
         db_path,
-        lambda: (build_gold(store_dir, db_path, sql_dir), None, None),
+        lambda: (
+            build_gold(store_dir, db_path, sql_dir, incremental=incremental),
+            None,
+            None,
+        ),
         run_id=run_id,
     )
 
@@ -381,13 +393,21 @@ def run_pipeline(
         (
             "transform",
             lambda: run_transform_stage(
-                store_dir, db_path, contracts_dir, run_id=resolved_run_id
+                store_dir,
+                db_path,
+                contracts_dir,
+                incremental=(mode != "full"),
+                run_id=resolved_run_id,
             ),
         ),
         (
             "gold",
             lambda: run_gold_stage(
-                store_dir, db_path, gold_sql_dir, run_id=resolved_run_id
+                store_dir,
+                db_path,
+                gold_sql_dir,
+                incremental=(mode != "full"),
+                run_id=resolved_run_id,
             ),
         ),
         (
