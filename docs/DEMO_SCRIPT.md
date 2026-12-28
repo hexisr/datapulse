@@ -6,7 +6,7 @@
 
 ## 0. 演示前 1 分钟准备检查
 
-在进入面试屏幕共享或录制前，在仓库根目录 `E:\Documents\deepseek-harness\default-workspace\datapulse` 检查环境：
+在进入面试屏幕共享或录制前，先切换到 DataPulse 仓库根目录检查环境：
 
 ```powershell
 # 1. 激活虚拟环境（若 PowerShell 执行策略限制激活脚本，可直接用 .\.venv\Scripts\datapulse.exe）
