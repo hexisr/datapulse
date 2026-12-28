@@ -244,6 +244,9 @@ def test_runs_cli_rejects_missing_empty_db_and_invalid_options(tmp_path: Path) -
 def test_runs_cli_missing_table_and_empty_history_do_not_mutate_db(
     tmp_path: Path,
 ) -> None:
+    def normalized(text: str) -> str:
+        return " ".join(text.split())
+
     runner = CliRunner()
     db_path = tmp_path / "warehouse.duckdb"
     conn = connect(db_path)
@@ -251,7 +254,7 @@ def test_runs_cli_missing_table_and_empty_history_do_not_mutate_db(
 
     missing_table = runner.invoke(app, ["runs", "--db", str(db_path)])
     assert missing_table.exit_code == 1, missing_table.output
-    assert "does not exist" in missing_table.output
+    assert "does not exist" in normalized(missing_table.output)
     assert _ops_tables(db_path) == set()
 
     conn = connect(db_path)
@@ -261,7 +264,7 @@ def test_runs_cli_missing_table_and_empty_history_do_not_mutate_db(
         conn.close()
     empty_table = runner.invoke(app, ["runs", "--db", str(db_path)])
     assert empty_table.exit_code == 1, empty_table.output
-    assert "No pipeline runs recorded" in empty_table.output
+    assert "No pipeline runs recorded" in normalized(empty_table.output)
     assert _ops_tables(db_path) == {"pipeline_runs"}
 
 
