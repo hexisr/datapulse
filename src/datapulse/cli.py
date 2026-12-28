@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import subprocess
 import sys
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated
 
 import typer
 from rich.console import Console
+from rich.table import Table
+from rich.text import Text
 
 from datapulse import __version__
 from datapulse.changes import read_stage_mode_from_db
@@ -24,7 +27,14 @@ from datapulse.config import (
     DEFAULT_STORE_DIR,
 )
 from datapulse.generate import GeneratorConfig, generate_dataset
+from datapulse.history import (
+    RunHistory,
+    RunHistoryError,
+    compact_stage_summary,
+    read_pipeline_runs,
+)
 from datapulse.ingest import resolve_ingest_options
+from datapulse.retry import PipelineRetryResult, run_retry
 from datapulse.runs import (
     PipelineRunResult,
     run_gold_stage,
@@ -393,21 +403,38 @@ def quality(
         raise typer.Exit(code=1)
 
 
+def _utc_text(value: datetime) -> str:
+    return value.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%SZ")
+
+
 def _render_pipeline_result(result: PipelineRunResult, reports_dir: Path) -> None:
     header_color = "green" if result.status == "success" else "red"
-    mode_label: str = result.mode
-    if (
-        result.mode == "backfill"
-        and result.start_date is not None
-        and result.end_date is not None
-    ):
-        mode_label = (
-            f"backfill ({result.start_date.isoformat()}..{result.end_date.isoformat()})"
+    if isinstance(result, PipelineRetryResult):
+        header = (
+            f"[bold {header_color}]Pipeline {result.status.upper()}[/bold {header_color}] "
+            f"| retry_of={result.retry_of} | from_stage={result.from_stage} "
+            f"| run_id={result.run_id} | duration={result.duration_ms}ms"
         )
-    console.print(
-        f"[bold {header_color}]Pipeline {result.status.upper()}[/bold {header_color}] "
-        f"| mode={mode_label} | run_id={result.run_id} | duration={result.duration_ms}ms"
-    )
+    else:
+        mode_label: str = result.mode
+        if (
+            result.mode == "backfill"
+            and result.start_date is not None
+            and result.end_date is not None
+        ):
+            mode_label = (
+                f"backfill ({result.start_date.isoformat()}..{result.end_date.isoformat()})"
+            )
+        header = (
+            f"[bold {header_color}]Pipeline {result.status.upper()}[/bold {header_color}] "
+            f"| mode={mode_label} | run_id={result.run_id} | duration={result.duration_ms}ms"
+        )
+    console.print(header)
+    if isinstance(result, PipelineRetryResult) and result.skipped_stages:
+        console.print(
+            "  skipped stages (not executed, no metadata written): "
+            + ", ".join(result.skipped_stages)
+        )
     for stage in result.stages:
         stage_color = "green" if stage.status == "success" else "red"
         console.print(
@@ -450,6 +477,73 @@ def _render_pipeline_result(result: PipelineRunResult, reports_dir: Path) -> Non
         if result.error:
             console.print(f"  [red]error:[/red] {result.error}")
         raise typer.Exit(code=1)
+
+
+def _render_run_history(history: RunHistory) -> None:
+    console.print(
+        f"[bold]Pipeline runs[/bold] - {history.returned_runs}/{history.matched_runs} "
+        f"run(s), {history.matched_stage_records} matching stage record(s)"
+    )
+    filter_parts = [
+        f"{key}={history.filters[key]}"
+        for key in ("run_id", "stage", "status", "limit")
+        if history.filters.get(key) is not None
+    ]
+    console.print(
+        f"[dim]database: {history.database} | filters: "
+        f"{', '.join(filter_parts) if filter_parts else 'none'}[/dim]"
+    )
+    for run in history.runs:
+        run_color = "green" if run.status == "success" else "red"
+        retry_text = ""
+        if run.retry_of:
+            retry_text = (
+                f" | retry_of={run.retry_of} | from_stage={run.retry_from_stage} "
+                f"| source_failed_stage={run.retry_source_failed_stage}"
+            )
+        console.print(
+            f"\nrun_id: {run.run_id} | status: [{run_color}]{run.status.upper()}"
+            f"[/{run_color}] | started: {_utc_text(run.started_at)} "
+            f"| duration: {run.duration_ms}ms{retry_text}"
+        )
+        table = Table(box=None, show_header=True, header_style="bold", pad_edge=False)
+        table.add_column("STAGE")
+        table.add_column("STATUS")
+        table.add_column("STARTED (UTC)")
+        table.add_column("DURATION")
+        table.add_column("SUMMARY", overflow="fold")
+        for record in run.stages:
+            summary_text = compact_stage_summary(record.stage, record.summary)
+            if record.error:
+                summary_text = f"{summary_text}\nerror: {record.error}"
+            stage_color = "green" if record.status == "success" else "red"
+            table.add_row(
+                record.stage,
+                Text(record.status, style=stage_color),
+                _utc_text(record.started_at),
+                f"{record.duration_ms}ms",
+                Text(summary_text),
+            )
+        console.print(table)
+    if history.watermarks:
+        console.print(
+            "\n[bold]Ingest watermarks[/bold] [dim](ops.ingest_watermarks)[/dim]"
+        )
+        watermark_table = Table(
+            box=None, show_header=True, header_style="bold", pad_edge=False
+        )
+        watermark_table.add_column("SOURCE")
+        watermark_table.add_column("WATERMARK_DATE")
+        watermark_table.add_column("UPDATED_AT (UTC)")
+        for watermark in history.watermarks:
+            watermark_table.add_row(
+                watermark.source,
+                watermark.watermark_date.isoformat(),
+                _utc_text(watermark.updated_at),
+            )
+        console.print(watermark_table)
+    else:
+        console.print("\n[bold]Ingest watermarks[/bold]: none recorded")
 
 
 @app.command()
@@ -563,6 +657,178 @@ def backfill(
         end_date=parsed_end,
     )
     _render_pipeline_result(result, reports_dir)
+
+
+@app.command()
+def runs(
+    run_id: Annotated[
+        str | None, typer.Option("--run-id", help="Filter by pipeline run_id.")
+    ] = None,
+    stage: Annotated[
+        str | None,
+        typer.Option(
+            "--stage",
+            help="Filter by stage: ingest, transform, gold or quality.",
+        ),
+    ] = None,
+    status: Annotated[
+        str | None,
+        typer.Option("--status", help="Filter by status: success or failed."),
+    ] = None,
+    limit: Annotated[
+        int | None,
+        typer.Option(
+            "--limit",
+            help="Maximum number of most-recent runs (grouped by run_id, after filters) to show.",
+        ),
+    ] = None,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Print run history as machine-readable JSON."),
+    ] = False,
+    db: Annotated[
+        Path, typer.Option("--db", help="DuckDB warehouse file.")
+    ] = DEFAULT_DB_PATH,
+) -> None:
+    """Show run history (ops.pipeline_runs) and ingest watermarks, read-only."""
+    try:
+        history = read_pipeline_runs(
+            db, run_id=run_id, stage=stage, status=status, limit=limit
+        )
+    except RunHistoryError as exc:
+        console.print(Text(f"Run history error: {exc}", style="red"))
+        raise typer.Exit(code=1) from exc
+    if json_output:
+        typer.echo(
+            json.dumps(
+                history.model_dump(mode="json"), ensure_ascii=False, indent=2
+            )
+        )
+        return
+    _render_run_history(history)
+
+
+@app.command()
+def retry(
+    run_id: Annotated[
+        str | None,
+        typer.Option("--run-id", help="run_id of the failed pipeline run to retry."),
+    ] = None,
+    from_stage: Annotated[
+        str | None,
+        typer.Option(
+            "--from-stage",
+            help=(
+                "Stage to restart from (ingest, transform, gold, quality). "
+                "Defaults to the failed stage; may be earlier, never later."
+            ),
+        ),
+    ] = None,
+    raw: Annotated[
+        Path, typer.Option("--raw", help="Landing/raw data directory.")
+    ] = DEFAULT_RAW_DIR,
+    store: Annotated[
+        Path, typer.Option("--store", help="Parquet store directory.")
+    ] = DEFAULT_STORE_DIR,
+    db: Annotated[
+        Path, typer.Option("--db", help="DuckDB warehouse file.")
+    ] = DEFAULT_DB_PATH,
+    contracts: Annotated[
+        Path, typer.Option("--contracts", help="Directory containing YAML contracts.")
+    ] = DEFAULT_CONTRACTS_DIR,
+    gold_sql: Annotated[
+        Path, typer.Option("--gold-sql", help="Directory containing Gold SQL models.")
+    ] = DEFAULT_GOLD_SQL_DIR,
+    reports_dir: Annotated[
+        Path, typer.Option("--reports-dir", help="Quality report output directory.")
+    ] = DEFAULT_REPORTS_DIR,
+    sample_limit: Annotated[
+        int, typer.Option("--sample-limit", help="Failed sample rows to keep per check.")
+    ] = 5,
+) -> None:
+    """Retry a failed run from its failed stage (or an earlier stage) with a new run_id."""
+    if run_id is None or not run_id.strip():
+        console.print(
+            Text("Invalid retry options: --run-id is required", style="red")
+        )
+        raise typer.Exit(code=1)
+    try:
+        result = run_retry(
+            run_id.strip(),
+            raw_dir=raw,
+            store_dir=store,
+            db_path=db,
+            contracts_dir=contracts,
+            gold_sql_dir=gold_sql,
+            reports_dir=reports_dir,
+            sample_limit=sample_limit,
+            from_stage=from_stage,
+        )
+    except RunHistoryError as exc:
+        console.print(Text(f"Retry failed: {exc}", style="red"))
+        raise typer.Exit(code=1) from exc
+    _render_pipeline_result(result, reports_dir)
+
+
+@app.command()
+def dagster(
+    raw: Annotated[
+        Path, typer.Option("--raw", help="Landing/raw data directory.")
+    ] = DEFAULT_RAW_DIR,
+    store: Annotated[
+        Path, typer.Option("--store", help="Parquet store directory.")
+    ] = DEFAULT_STORE_DIR,
+    db: Annotated[
+        Path, typer.Option("--db", help="DuckDB warehouse file.")
+    ] = DEFAULT_DB_PATH,
+    contracts: Annotated[
+        Path, typer.Option("--contracts", help="Directory containing YAML contracts.")
+    ] = DEFAULT_CONTRACTS_DIR,
+    gold_sql: Annotated[
+        Path, typer.Option("--gold-sql", help="Directory containing Gold SQL models.")
+    ] = DEFAULT_GOLD_SQL_DIR,
+    reports_dir: Annotated[
+        Path, typer.Option("--reports-dir", help="Quality report output directory.")
+    ] = DEFAULT_REPORTS_DIR,
+    sample_limit: Annotated[
+        int, typer.Option("--sample-limit", help="Failed sample rows to keep per check.")
+    ] = 5,
+    incremental: Annotated[
+        bool,
+        typer.Option(
+            "--incremental",
+            help="Ingest only Landing partitions newer than stored watermarks.",
+        ),
+    ] = False,
+) -> None:
+    """Run ingest -> transform -> gold -> quality via the optional Dagster job."""
+    if importlib.util.find_spec("dagster") is None:
+        console.print(
+            Text(
+                "Dagster is not installed. Install orchestration extras: "
+                "pip install -e '.[orchestration]'",
+                style="red",
+            )
+        )
+        raise typer.Exit(code=1)
+    from datapulse.orchestration.dagster_job import (
+        render_dagster_outcome,
+        run_dagster_pipeline,
+    )
+
+    outcome = run_dagster_pipeline(
+        raw_dir=raw,
+        store_dir=store,
+        db_path=db,
+        contracts_dir=contracts,
+        gold_sql_dir=gold_sql,
+        reports_dir=reports_dir,
+        sample_limit=sample_limit,
+        incremental=incremental,
+    )
+    render_dagster_outcome(console, outcome)
+    if not outcome.success:
+        raise typer.Exit(code=1)
 
 
 @app.command()

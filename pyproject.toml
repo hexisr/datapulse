@@ -33,6 +33,9 @@ dashboard = [
   "pandas>=2.2",
   "streamlit>=1.40",
 ]
+orchestration = [
+  "dagster>=1.13",
+]
 dev = [
   "pytest>=8",
   "ruff>=0.8",

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -202,6 +202,7 @@ def _execute_stage(
     action: Callable[[], tuple[dict[str, Any], QualityReport | None, str | None]],
     *,
     run_id: str | None = None,
+    summary_metadata: dict[str, Any] | None = None,
 ) -> StageRunResult:
     resolved_run_id = run_id or generate_run_id()
     started_at = datetime.now(UTC)
@@ -214,6 +215,8 @@ def _execute_stage(
 
     try:
         summary, report, error = action()
+        if summary is not None and summary_metadata:
+            summary = {**summary_metadata, **summary}
         if error is not None:
             status = "failed"
         summary_json = json.dumps(
@@ -241,6 +244,27 @@ def _execute_stage(
     return result
 
 
+def execute_stage_sequence(
+    stage_runners: Sequence[tuple[StageName, Callable[[], StageRunResult]]],
+) -> tuple[list[StageRunResult], StageName | None, str | None]:
+    """Execute stage runners in order, stopping at the first non-success result.
+
+    Returns ``(executed_stages, failed_stage, error)``. Shared by
+    :func:`run_pipeline` and retries so both follow identical fail-fast rules.
+    """
+    stages: list[StageRunResult] = []
+    failed_stage: StageName | None = None
+    error: str | None = None
+    for stage_name, runner in stage_runners:
+        stage_result = runner()
+        stages.append(stage_result)
+        if stage_result.status != "success":
+            failed_stage = stage_name
+            error = stage_result.error
+            break
+    return stages, failed_stage, error
+
+
 def run_ingest_stage(
     raw_dir: Path = DEFAULT_RAW_DIR,
     store_dir: Path = DEFAULT_STORE_DIR,
@@ -250,6 +274,7 @@ def run_ingest_stage(
     start_date: date | str | None = None,
     end_date: date | str | None = None,
     run_id: str | None = None,
+    summary_metadata: dict[str, Any] | None = None,
 ) -> StageRunResult:
     """Execute the ingest stage and record metadata in ``ops.pipeline_runs``."""
     _, parsed_start, parsed_end = resolve_ingest_options(
@@ -273,6 +298,7 @@ def run_ingest_stage(
             None,
         ),
         run_id=run_id,
+        summary_metadata=summary_metadata,
     )
 
 
@@ -283,6 +309,7 @@ def run_transform_stage(
     *,
     incremental: bool = False,
     run_id: str | None = None,
+    summary_metadata: dict[str, Any] | None = None,
 ) -> StageRunResult:
     """Execute the transform stage and record metadata in ``ops.pipeline_runs``."""
     return _execute_stage(
@@ -296,6 +323,7 @@ def run_transform_stage(
             None,
         ),
         run_id=run_id,
+        summary_metadata=summary_metadata,
     )
 
 
@@ -306,6 +334,7 @@ def run_gold_stage(
     *,
     incremental: bool = False,
     run_id: str | None = None,
+    summary_metadata: dict[str, Any] | None = None,
 ) -> StageRunResult:
     """Execute the gold stage and record metadata in ``ops.pipeline_runs``."""
     return _execute_stage(
@@ -317,6 +346,7 @@ def run_gold_stage(
             None,
         ),
         run_id=run_id,
+        summary_metadata=summary_metadata,
     )
 
 
@@ -327,6 +357,7 @@ def run_quality_stage(
     sample_limit: int = 5,
     *,
     run_id: str | None = None,
+    summary_metadata: dict[str, Any] | None = None,
 ) -> StageRunResult:
     """Execute the quality gate and record metadata in ``ops.pipeline_runs``."""
 
@@ -342,7 +373,13 @@ def run_quality_stage(
         error = _quality_failure_message(report) if report.status != "pass" else None
         return summary, report, error
 
-    return _execute_stage("quality", db_path, _action, run_id=run_id)
+    return _execute_stage(
+        "quality",
+        db_path,
+        _action,
+        run_id=run_id,
+        summary_metadata=summary_metadata,
+    )
 
 
 def run_pipeline(
@@ -373,10 +410,6 @@ def run_pipeline(
     resolved_run_id = run_id or generate_run_id()
     started_at = datetime.now(UTC)
     t0 = time.perf_counter_ns()
-    stages: list[StageRunResult] = []
-    failed_stage: StageName | None = None
-    error: str | None = None
-
     stage_runners: tuple[tuple[StageName, Callable[[], StageRunResult]], ...] = (
         (
             "ingest",
@@ -422,13 +455,7 @@ def run_pipeline(
         ),
     )
 
-    for stage_name, runner in stage_runners:
-        stage_result = runner()
-        stages.append(stage_result)
-        if stage_result.status != "success":
-            failed_stage = stage_name
-            error = stage_result.error
-            break
+    stages, failed_stage, error = execute_stage_sequence(stage_runners)
 
     finished_at = datetime.now(UTC)
     duration_ms = max(0, (time.perf_counter_ns() - t0) // 1_000_000)
@@ -454,3 +481,15 @@ def run_pipeline(
         quality_status=quality_status,
         quality_report=quality_report,
     )
+
+
+_RETRY_EXPORTS = {"PipelineRetryResult", "RunRetryError", "run_retry"}
+
+
+def __getattr__(name: str) -> Any:
+    """Lazily re-export retry helpers without creating an import cycle."""
+    if name in _RETRY_EXPORTS:
+        from datapulse import retry as retry_module
+
+        return getattr(retry_module, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
