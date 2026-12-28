@@ -95,7 +95,7 @@
 - 不建模退款、退货、运费、税费、优惠券核销、多币种；`order_amount_cents` 已扣除订单折扣。
 - MVP 一个订单只包含一个商品，因此 AOV 也近似等于单件成交价。
 - 不建模跨设备/跨账号身份合并，用户即 `user_id`。
-- 当前 Gold 表为全量重建结果；增量更新、回填与调度在 M3 实现。
+- 当前 Gold 表每次由 `datapulse gold` 从 Silver 全量重建；Landing → Bronze 已支持增量与回填，Silver/Gold 增量存储、失败重试与调度尚未实现。
 
 ## 7. 质量与对账
 

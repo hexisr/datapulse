@@ -28,7 +28,7 @@ Test-Path data/warehouse.duckdb
 > **时间分配**：0:00–0:45 背景与架构图 → 0:45–2:15 一键生成与运行管道 → 2:15–4:15 看板核心图表与口径讲解 → 4:15–5:00 质量报告与边界总结
 
 ### 第 1 步：架构开场（0:00 – 0:45）
-- 屏幕展示 [../README.md](../README.md) 中的架构概览与 [ARCHITECTURE.md](ARCHITECTURE.md) 的 Mermaid 流程图。
+- 屏幕展示 [../README.md](../README.md) 中的架构图（[images/architecture.svg](images/architecture.svg)）与 [ARCHITECTURE.md](ARCHITECTURE.md) 的分层说明。
 - **口述要点**：
   - “DataPulse 是基于 DuckDB + Parquet 的本地优先电商数据管道，全量使用固定种子的合成数据。”
   - “重点解决四件事：坏数据容错隔离、迟到事件按发生日归属、YAML 契约同时驱动清洗和门禁、运行元数据与水位线增量。”
@@ -185,7 +185,7 @@ datapulse dashboard
 | `datapulse` 报“无法加载文件...因为在此系统上禁止运行脚本” | Windows PowerShell 默认禁止执行 `.ps1` 激活脚本 | 不要执行 `Activate.ps1`，直接运行 `.\.venv\Scripts\datapulse.exe run` 或 `.\.venv\Scripts\python.exe -m datapulse.cli run` |
 | `datapulse dashboard` 报错端口 `8501` 被占用 | 上一次 Streamlit 进程未关闭或本机已有服务 | 更换端口启动：`datapulse dashboard --port 8502`，浏览器改访问 `http://localhost:8502` |
 | 看板打开后提示 `无法读取 Gold 指标表` 或图表为空 | 尚未运行管道或路径不对 | 按顺序执行 `datapulse generate ...` 与 `datapulse run`；若数据放在自定义路径，显式加 `--db` 与 `--quality-report` |
-| 浏览器白屏、卡死或没有网络加载字体导致视觉异常 | 本地浏览器环境阻塞 | 立即切换到仓库自带的预渲染截图 [images/dashboard.png](images/dashboard.png) 讲解各图表区域，同时用终端展示 `data/reports/quality/quality_report.md` |
+| 浏览器白屏、卡死或没有网络加载字体导致视觉异常 | 本地浏览器环境阻塞 | 立即切换到仓库自带的演示 GIF [images/demo.gif](images/demo.gif) 或预渲染截图 [images/dashboard.png](images/dashboard.png) 讲解各图表区域，同时用终端展示 `data/reports/quality/quality_report.md` |
 | Windows 报错无法识别时区 `Asia/Shanghai` | 缺少 `tzdata` 包 | 确认使用的是 `.venv` 内的 Python（依赖已安装 `tzdata>=2024.1`），避免用到系统全局 Python |
 | **演示超时预警**（第 3 分钟还没进入看板） | 命令讲解过细或临场被提问打断 | 跳过分阶段和回填实操，直接跑 `datapulse run` 后切入看板截图/页面讲 KPI + 漏斗 + 留存 + 质量门禁，把增量原理留到问答阶段展开 |
 

@@ -4,11 +4,27 @@
 
 > 端到端电商数据管道与指标平台 —— 面向数据工程 / 数据开发岗位的开源作品集项目
 
-> 状态：**M0–M2 完成，M3 进行中，M5 求职文档已补齐（演示视频与最终打磨待完成）**。本地已可运行 `generate → datapulse run / backfill → dashboard`：合成数据生成、Bronze/Silver/Gold 分层、Landing→Bronze 增量摄取与水位线（`ops.ingest_watermarks`）、日期范围回填（`datapulse backfill`）、数据质量契约与隔离区、指标集市、`ops.pipeline_runs` 运行元数据、Streamlit 看板与 GitHub Actions CI 工作流均已落地（GitHub Actions 远端 CI 已运行通过）；当前 Silver 与 Gold 仍从 Bronze 全量重建，端到端 Silver/Gold 增量存储、失败重试与 Prefect/Dagster 调度将在 M3 后续推进；面试问答、演示脚本与简历要点已整理至 `docs/`，演示视频与最终打磨待完成。
+**项目定位**：用固定种子的合成电商数据，在本地完整演示 Landing → Bronze → Silver → Gold 分层、脏数据隔离与对账、YAML 契约质量门禁、增量水位线与日期回填，以及 Gold 指标集市和 Streamlit 看板。
+
+**技术栈**：Python 3.12 · DuckDB · Parquet（ZSTD）· Typer + Rich · Altair + Streamlit · pytest + ruff · GitHub Actions ｜ **在线仓库**：<https://github.com/hexisr/datapulse>
+
+> 状态：**M0–M2 完成，M3 进行中，M5 作品集展示已补齐**。本地已可运行 `generate → datapulse run / backfill → dashboard`：合成数据生成、Bronze/Silver/Gold 分层、Landing→Bronze 增量摄取与水位线（`ops.ingest_watermarks`）、日期范围回填（`datapulse backfill`）、数据质量契约与隔离区、指标集市、`ops.pipeline_runs` 运行元数据、Streamlit 看板与 GitHub Actions CI 工作流均已落地（GitHub Actions 远端 CI 已运行通过）。当前 Silver 与 Gold 仍从 Bronze 全量重建，端到端 Silver/Gold 增量存储、失败重试与 Prefect/Dagster 调度将在 M3 后续推进。面试问答、演示脚本与简历要点已整理至 `docs/`，独立架构图与来自真实看板的演示 GIF 已加入本页；带旁白的完整演示录屏尚未录制。
+
+## 架构一览
+
+![DataPulse 数据管道架构](docs/images/architecture.svg)
+
+*真实数据流与边界：Landing → Bronze → Silver（+ Quarantine）→ Gold 4 张指标集市表 → 质量门禁 → Streamlit 看板；增量 / 回填仅作用于 Landing → Bronze，Silver 与 Gold 仍全量重建。可打开 [SVG](docs/images/architecture.svg) / [PNG](docs/images/architecture.png) 查看原图，Mermaid 源码见 [docs/diagrams/architecture.mmd](docs/diagrams/architecture.mmd)。*
+
+## 真实看板演示
+
+![DataPulse 看板演示](docs/images/demo.gif)
+
+*10 帧循环演示 GIF（1200 px 宽、约 1.45 MB），来自真实运行的 Streamlit 看板：7 天合成数据（seed=42），由 Playwright 驱动本机 Edge 无头模式完成初始看板、日期筛选、迟到流量明细、恢复区间与质量门禁等操作。底部字幕条是合成 GIF 时添加的说明文字，未改动界面。演示步骤与讲解口径见 [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) 与 [docs/PORTFOLIO_CHECKLIST.md](docs/PORTFOLIO_CHECKLIST.md)。*
 
 ![DataPulse 数据驾驶舱](docs/images/dashboard.png)
 
-*DataPulse 驾驶舱：GMV、会话转化漏斗、首购队列留存、分时流量与成交，以及 8 张表 / 107 项检查的质量门禁面板。*
+*DataPulse 驾驶舱静态截图：GMV、会话转化漏斗、首购队列留存、分时流量与成交，以及 8 张表 / 107 项检查的质量门禁面板。*
 
 ## 这个项目解决什么问题
 
@@ -39,7 +55,7 @@
 
 **MVP 明确不做**：不接真实用户数据，不宣称生产级高可用，不追求“大而全”的组件堆砌；流式与 Spark/Flink 放到后续里程碑。
 
-## 计划技术栈
+## 技术栈
 
 | 层 | 选型 | 说明 |
 | --- | --- | --- |
@@ -137,7 +153,9 @@ datapulse/
 ├── sql/gold/             # 4 个 Gold SQL 模型
 ├── contracts/            # 数据质量契约（YAML）与规则说明
 ├── tests/                # 单元、端到端、编排元数据、指标对账、看板测试
-├── docs/                 # 章程、路线图、架构、数据字典、指标口径、求职材料、看板截图
+├── docs/                 # 章程、路线图、架构、数据字典、指标口径、求职材料
+│   ├── images/           # 架构图（SVG / PNG）、看板截图与真实看板演示 GIF
+│   └── diagrams/         # Mermaid 架构源码
 ├── .streamlit/config.toml
 ├── data/                 # 本地数据（不入库，仅保留 .gitkeep）
 ├── pyproject.toml
@@ -151,6 +169,7 @@ datapulse/
 - [docs/INTERVIEW_GUIDE.md](docs/INTERVIEW_GUIDE.md)：30 秒 / 2 分钟介绍稿、18 个高频面试问答、7 个追问陷阱与诚实回答策略、代码走读路径及自检清单
 - [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md)：5 分钟 / 10 分钟本地现场演示脚本、PowerShell 命令、看板讲解要点与故障兜底
 - [docs/RESUME_BULLETS.md](docs/RESUME_BULLETS.md)：项目简介、技术关键词、中英文简历要点（含真实可量化数字）与面试前必讲清的三件事
+- [docs/PORTFOLIO_CHECKLIST.md](docs/PORTFOLIO_CHECKLIST.md)：作品集资产清单（架构图、演示 GIF、文档）、验证方式与当前未完成边界
 
 ## 当前进度
 
@@ -171,11 +190,13 @@ datapulse/
   - [ ] 端到端 Silver / Gold 增量存储、失败重试
   - [ ] Prefect 或 Dagster 本地编排集成
 - [ ] M4：Spark / 流式扩展与性能基准
-- [ ] M5：演示视频、架构图与面试材料（求职文档已补齐，演示视频与最终打磨待完成）
+- [ ] M5：架构图、演示 GIF 与面试材料（求职文档、独立架构图、演示 GIF 与文档打磨已完成；带旁白的完整演示录屏与讲解验收待完成）
   - [x] 面试问答、追问陷阱与代码走读（[docs/INTERVIEW_GUIDE.md](docs/INTERVIEW_GUIDE.md)）
   - [x] 5 分钟 / 10 分钟演示脚本（[docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md)）
   - [x] 中英文简历要点与面试自检（[docs/RESUME_BULLETS.md](docs/RESUME_BULLETS.md)）
-  - [ ] 独立架构图、演示视频 / GIF 与最终打磨
+  - [x] 独立架构图（[SVG](docs/images/architecture.svg) / [PNG](docs/images/architecture.png) / [Mermaid 源码](docs/diagrams/architecture.mmd)）
+  - [x] 由真实看板截图合成的 10 帧演示 GIF（[docs/images/demo.gif](docs/images/demo.gif)）与 README / 文档最终打磨
+  - [ ] 带旁白的完整演示录屏（可选）与作者讲解验收
 
 详细计划见 [docs/ROADMAP.md](docs/ROADMAP.md)，项目范围见 [docs/PROJECT_CHARTER.md](docs/PROJECT_CHARTER.md)。
 
