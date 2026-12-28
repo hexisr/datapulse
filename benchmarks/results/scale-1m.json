@@ -1,0 +1,3443 @@
+{
+  "schema_version": 1,
+  "benchmark": "datapulse-pipeline",
+  "label": "1m",
+  "status": "success",
+  "generated_at": "2026-12-28T10:17:50+00:00",
+  "command": "python benchmarks/benchmark_pipeline.py --target-events 1000000 --days 30 --users 20000 --products 5000 --seed 42 --end-date 2026-12-28 --repeats 3 --workdir '.tmp\\bench' --json-out 'benchmarks\\results\\scale-1m.json' --markdown-out 'benchmarks\\results\\scale-1m.md'",
+  "environment": {
+    "recorded_at": "2026-12-28T10:16:42+00:00",
+    "os": "Windows-11-10.0.26200-SP0",
+    "system": "Windows",
+    "release": "11",
+    "version": "10.0.26200",
+    "machine": "AMD64",
+    "cpu_model": "Intel(R) Core(TM) i7-14650HX",
+    "cpu_logical": 24,
+    "cpu_physical": 16,
+    "ram_total_bytes": 16763240448,
+    "disk_free_bytes_at_start": 4375814144,
+    "disk_total_bytes_at_start": 53686038528,
+    "python": "3.12.14",
+    "python_implementation": "CPython",
+    "python_executable": "E:\\Documents\\deepseek-harness\\default-workspace\\datapulse\\.venv\\Scripts\\python.exe",
+    "datapulse": "0.1.0",
+    "duckdb": "2.0.1",
+    "pyarrow": "26.0.1",
+    "psutil": "7.2.2"
+  },
+  "preflight": {
+    "estimated_workspace_bytes": 400000000,
+    "free_disk_bytes": 4375777280,
+    "sufficient": true
+  },
+  "parameters": {
+    "target_events": 1000000,
+    "days": 30,
+    "sessions_per_day": 12029,
+    "sessions_per_day_overridden": false,
+    "users": 20000,
+    "products": 5000,
+    "seed": 42,
+    "end_date": "2026-12-28",
+    "duplicate_rate": 0.01,
+    "late_rate": 0.01,
+    "bad_rate": 0.002,
+    "repeats": 3,
+    "sample_interval_ms": 50,
+    "sample_limit": 5,
+    "keep_workdir": false,
+    "workdir_parent": "E:\\Documents\\deepseek-harness\\default-workspace\\datapulse-worktrees\\m4\\.tmp\\bench",
+    "expected_events_per_session": 2.7711491328,
+    "estimated_workspace_bytes": 400000000
+  },
+  "dataset": {
+    "target_events": 1000000,
+    "start_date": "2026-11-29",
+    "end_date": "2026-12-28",
+    "days": 30,
+    "sessions_per_day": 12029,
+    "sessions_total": 360870,
+    "actual_valid_events": 1001187,
+    "actual_event_rows_raw": 1013218,
+    "actual_events_per_session": 2.77437,
+    "event_late_events": 8748,
+    "event_duplicate_rows": 10015,
+    "event_bad_rows": 2016,
+    "event_bad_rows_by_type": {
+      "future_event_time": 256,
+      "invalid_event_type": 222,
+      "malformed_json": 224,
+      "missing_event_id": 233,
+      "missing_event_time": 222,
+      "missing_event_type": 222,
+      "missing_product_id": 193,
+      "missing_user_id": 212,
+      "orphan_user": 232
+    },
+    "event_partitions": 30,
+    "order_clean_rows": 20387,
+    "order_paid_rows": 18036,
+    "order_cancelled_rows": 2351,
+    "order_duplicate_rows": 205,
+    "order_bad_rows": 36,
+    "order_bad_rows_by_type": {
+      "amount_mismatch": 6,
+      "negative_quantity": 7,
+      "orphan_user": 4,
+      "paid_before_created": 6,
+      "paid_without_paid_at": 7,
+      "unknown_status": 6
+    },
+    "order_rows_raw": 20628,
+    "order_partitions": 30,
+    "dimensions": {
+      "users": 20000,
+      "products": 5000
+    }
+  },
+  "runs": [
+    {
+      "repeat": 1,
+      "label": "1m",
+      "workdir": "E:\\Documents\\deepseek-harness\\default-workspace\\datapulse-worktrees\\m4\\.tmp\\bench\\datapulse-bench-1m-6jj4fvoe",
+      "run_id": "20261228T101642Z-1fd08ede691e",
+      "status": "success",
+      "failed_stage": null,
+      "error": null,
+      "started_at": "2026-12-28T10:16:42+00:00",
+      "finished_at": "2026-12-28T10:17:04+00:00",
+      "duration_ms": 22516,
+      "pipeline_duration_ms": 12918,
+      "baseline_rss_bytes": 65359872,
+      "peak_rss_bytes": 753455104,
+      "ops_pipeline_runs_for_run_id": 4,
+      "stages": [
+        {
+          "stage": "generate",
+          "status": "success",
+          "duration_ms": 9191,
+          "peak_rss_bytes": 122187776,
+          "rss_start_bytes": 65413120,
+          "rss_delta_bytes": 56774656,
+          "rows": {
+            "valid_events": 1001187,
+            "total_raw_event_rows": 1013218,
+            "order_clean_rows": 20387,
+            "order_rows_raw": 20628
+          },
+          "sizes_after": {
+            "raw": {
+              "total_bytes": 256827329,
+              "events_bytes": 252950851,
+              "orders_bytes": 2790179,
+              "users_bytes": 797678,
+              "products_bytes": 284018,
+              "manifest_bytes": 4603
+            },
+            "bronze": {
+              "total_bytes": 0,
+              "events": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "orders": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "users": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "products": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "parse_errors": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "all_parquet": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              }
+            },
+            "silver": {
+              "total_bytes": 0,
+              "events": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "orders": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "users": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "products": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "quarantine_events": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "quarantine_orders": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "all_parquet": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              }
+            },
+            "gold": {
+              "total_bytes": 0,
+              "parquet_rows": 0,
+              "tables": {
+                "daily_metrics": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                },
+                "funnel_daily": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                },
+                "retention_cohort": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                },
+                "hourly_metrics": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                }
+              }
+            },
+            "warehouse_duckdb_bytes": 0,
+            "reports_bytes": 0,
+            "workspace_total_bytes": 256827329
+          }
+        },
+        {
+          "stage": "ingest",
+          "status": "success",
+          "duration_ms": 7830,
+          "peak_rss_bytes": 222433280,
+          "rss_start_bytes": 112463872,
+          "rss_delta_bytes": 109969408,
+          "rows": {
+            "event_raw_rows": 1012994,
+            "order_raw_rows": 20628,
+            "parse_errors": 224,
+            "users": 20000,
+            "products": 5000
+          },
+          "summary": {
+            "mode": "full",
+            "start_date": null,
+            "end_date": null,
+            "noop": false,
+            "users": 20000,
+            "products": 5000,
+            "event_raw_rows": 1012994,
+            "order_raw_rows": 20628,
+            "parse_errors": 224,
+            "parse_error_sources": {
+              "events": 224
+            },
+            "total_bronze_parse_errors": 224,
+            "partitions": [
+              {
+                "date": "2026-11-29",
+                "event_json_rows": 33705,
+                "order_rows": 659
+              },
+              {
+                "date": "2026-11-30",
+                "event_json_rows": 33835,
+                "order_rows": 710
+              },
+              {
+                "date": "2026-12-01",
+                "event_json_rows": 33675,
+                "order_rows": 694
+              },
+              {
+                "date": "2026-12-02",
+                "event_json_rows": 33715,
+                "order_rows": 675
+              },
+              {
+                "date": "2026-12-03",
+                "event_json_rows": 33635,
+                "order_rows": 647
+              },
+              {
+                "date": "2026-12-04",
+                "event_json_rows": 33664,
+                "order_rows": 664
+              },
+              {
+                "date": "2026-12-05",
+                "event_json_rows": 33660,
+                "order_rows": 697
+              },
+              {
+                "date": "2026-12-06",
+                "event_json_rows": 34020,
+                "order_rows": 741
+              },
+              {
+                "date": "2026-12-07",
+                "event_json_rows": 33749,
+                "order_rows": 691
+              },
+              {
+                "date": "2026-12-08",
+                "event_json_rows": 33671,
+                "order_rows": 680
+              },
+              {
+                "date": "2026-12-09",
+                "event_json_rows": 33761,
+                "order_rows": 698
+              },
+              {
+                "date": "2026-12-10",
+                "event_json_rows": 33793,
+                "order_rows": 697
+              },
+              {
+                "date": "2026-12-11",
+                "event_json_rows": 33761,
+                "order_rows": 718
+              },
+              {
+                "date": "2026-12-12",
+                "event_json_rows": 33789,
+                "order_rows": 700
+              },
+              {
+                "date": "2026-12-13",
+                "event_json_rows": 33902,
+                "order_rows": 689
+              },
+              {
+                "date": "2026-12-14",
+                "event_json_rows": 33965,
+                "order_rows": 686
+              },
+              {
+                "date": "2026-12-15",
+                "event_json_rows": 33878,
+                "order_rows": 732
+              },
+              {
+                "date": "2026-12-16",
+                "event_json_rows": 33667,
+                "order_rows": 673
+              },
+              {
+                "date": "2026-12-17",
+                "event_json_rows": 33554,
+                "order_rows": 664
+              },
+              {
+                "date": "2026-12-18",
+                "event_json_rows": 33769,
+                "order_rows": 720
+              },
+              {
+                "date": "2026-12-19",
+                "event_json_rows": 33796,
+                "order_rows": 689
+              },
+              {
+                "date": "2026-12-20",
+                "event_json_rows": 33757,
+                "order_rows": 698
+              },
+              {
+                "date": "2026-12-21",
+                "event_json_rows": 34165,
+                "order_rows": 719
+              },
+              {
+                "date": "2026-12-22",
+                "event_json_rows": 33841,
+                "order_rows": 715
+              },
+              {
+                "date": "2026-12-23",
+                "event_json_rows": 33577,
+                "order_rows": 638
+              },
+              {
+                "date": "2026-12-24",
+                "event_json_rows": 33586,
+                "order_rows": 636
+              },
+              {
+                "date": "2026-12-25",
+                "event_json_rows": 33671,
+                "order_rows": 673
+              },
+              {
+                "date": "2026-12-26",
+                "event_json_rows": 33783,
+                "order_rows": 671
+              },
+              {
+                "date": "2026-12-27",
+                "event_json_rows": 33891,
+                "order_rows": 702
+              },
+              {
+                "date": "2026-12-28",
+                "event_json_rows": 33759,
+                "order_rows": 652
+              }
+            ],
+            "new_event_partitions": [
+              "2026-11-29",
+              "2026-11-30",
+              "2026-12-01",
+              "2026-12-02",
+              "2026-12-03",
+              "2026-12-04",
+              "2026-12-05",
+              "2026-12-06",
+              "2026-12-07",
+              "2026-12-08",
+              "2026-12-09",
+              "2026-12-10",
+              "2026-12-11",
+              "2026-12-12",
+              "2026-12-13",
+              "2026-12-14",
+              "2026-12-15",
+              "2026-12-16",
+              "2026-12-17",
+              "2026-12-18",
+              "2026-12-19",
+              "2026-12-20",
+              "2026-12-21",
+              "2026-12-22",
+              "2026-12-23",
+              "2026-12-24",
+              "2026-12-25",
+              "2026-12-26",
+              "2026-12-27",
+              "2026-12-28"
+            ],
+            "new_order_partitions": [
+              "2026-11-29",
+              "2026-11-30",
+              "2026-12-01",
+              "2026-12-02",
+              "2026-12-03",
+              "2026-12-04",
+              "2026-12-05",
+              "2026-12-06",
+              "2026-12-07",
+              "2026-12-08",
+              "2026-12-09",
+              "2026-12-10",
+              "2026-12-11",
+              "2026-12-12",
+              "2026-12-13",
+              "2026-12-14",
+              "2026-12-15",
+              "2026-12-16",
+              "2026-12-17",
+              "2026-12-18",
+              "2026-12-19",
+              "2026-12-20",
+              "2026-12-21",
+              "2026-12-22",
+              "2026-12-23",
+              "2026-12-24",
+              "2026-12-25",
+              "2026-12-26",
+              "2026-12-27",
+              "2026-12-28"
+            ],
+            "skipped_event_partitions": [],
+            "skipped_order_partitions": [],
+            "watermarks": {
+              "events": "2026-12-28",
+              "orders": "2026-12-28"
+            }
+          },
+          "sizes_after": {
+            "raw": {
+              "total_bytes": 256827329,
+              "events_bytes": 252950851,
+              "orders_bytes": 2790179,
+              "users_bytes": 797678,
+              "products_bytes": 284018,
+              "manifest_bytes": 4603
+            },
+            "bronze": {
+              "total_bytes": 19084502,
+              "events": {
+                "files": 30,
+                "rows": 1012994,
+                "bytes": 17907071
+              },
+              "orders": {
+                "files": 30,
+                "rows": 20628,
+                "bytes": 901994
+              },
+              "users": {
+                "files": 1,
+                "rows": 20000,
+                "bytes": 181782
+              },
+              "products": {
+                "files": 1,
+                "rows": 5000,
+                "bytes": 85162
+              },
+              "parse_errors": {
+                "files": 1,
+                "rows": 224,
+                "bytes": 8493
+              },
+              "all_parquet": {
+                "files": 63,
+                "rows": 1058846,
+                "bytes": 19084502
+              }
+            },
+            "silver": {
+              "total_bytes": 0,
+              "events": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "orders": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "users": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "products": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "quarantine_events": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "quarantine_orders": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "all_parquet": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              }
+            },
+            "gold": {
+              "total_bytes": 0,
+              "parquet_rows": 0,
+              "tables": {
+                "daily_metrics": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                },
+                "funnel_daily": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                },
+                "retention_cohort": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                },
+                "hourly_metrics": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                }
+              }
+            },
+            "warehouse_duckdb_bytes": 1323008,
+            "reports_bytes": 0,
+            "workspace_total_bytes": 277234839
+          },
+          "run_id": "20261228T101642Z-1fd08ede691e",
+          "duration_ms_recorded": 7776
+        },
+        {
+          "stage": "transform",
+          "status": "success",
+          "duration_ms": 3056,
+          "peak_rss_bytes": 753455104,
+          "rss_start_bytes": 204828672,
+          "rss_delta_bytes": 548626432,
+          "rows": {
+            "events": 1001187,
+            "events_late": 8748,
+            "orders": 20387,
+            "users": 20000,
+            "products": 5000,
+            "quarantine_events": 12031,
+            "quarantine_orders": 241,
+            "events_quarantine_duplicates": 10015,
+            "events_quarantine_parse_errors": 224,
+            "events_quarantine_invalid": 1792,
+            "orders_quarantine_duplicates": 205,
+            "orders_quarantine_parse_errors": 0,
+            "orders_quarantine_invalid": 36
+          },
+          "summary": {
+            "users": 20000,
+            "products": 5000,
+            "events": 1001187,
+            "events_late": 8748,
+            "orders": 20387,
+            "quarantine_events": 12031,
+            "quarantine_orders": 241,
+            "events_quarantine_duplicates": 10015,
+            "events_quarantine_parse_errors": 224,
+            "events_quarantine_invalid": 1792,
+            "orders_quarantine_duplicates": 205,
+            "orders_quarantine_parse_errors": 0,
+            "orders_quarantine_invalid": 36
+          },
+          "sizes_after": {
+            "raw": {
+              "total_bytes": 256827329,
+              "events_bytes": 252950851,
+              "orders_bytes": 2790179,
+              "users_bytes": 797678,
+              "products_bytes": 284018,
+              "manifest_bytes": 4603
+            },
+            "bronze": {
+              "total_bytes": 19084502,
+              "events": {
+                "files": 30,
+                "rows": 1012994,
+                "bytes": 17907071
+              },
+              "orders": {
+                "files": 30,
+                "rows": 20628,
+                "bytes": 901994
+              },
+              "users": {
+                "files": 1,
+                "rows": 20000,
+                "bytes": 181782
+              },
+              "products": {
+                "files": 1,
+                "rows": 5000,
+                "bytes": 85162
+              },
+              "parse_errors": {
+                "files": 1,
+                "rows": 224,
+                "bytes": 8493
+              },
+              "all_parquet": {
+                "files": 63,
+                "rows": 1058846,
+                "bytes": 19084502
+              }
+            },
+            "silver": {
+              "total_bytes": 19640810,
+              "events": {
+                "files": 1,
+                "rows": 1001187,
+                "bytes": 18581173
+              },
+              "orders": {
+                "files": 1,
+                "rows": 20387,
+                "bytes": 621846
+              },
+              "users": {
+                "files": 1,
+                "rows": 20000,
+                "bytes": 107317
+              },
+              "products": {
+                "files": 1,
+                "rows": 5000,
+                "bytes": 64045
+              },
+              "quarantine_events": {
+                "files": 1,
+                "rows": 12031,
+                "bytes": 252654
+              },
+              "quarantine_orders": {
+                "files": 1,
+                "rows": 241,
+                "bytes": 13775
+              },
+              "all_parquet": {
+                "files": 6,
+                "rows": 1058846,
+                "bytes": 19640810
+              }
+            },
+            "gold": {
+              "total_bytes": 0,
+              "parquet_rows": 0,
+              "tables": {
+                "daily_metrics": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                },
+                "funnel_daily": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                },
+                "retention_cohort": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                },
+                "hourly_metrics": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                }
+              }
+            },
+            "warehouse_duckdb_bytes": 1847296,
+            "reports_bytes": 0,
+            "workspace_total_bytes": 297399937
+          },
+          "run_id": "20261228T101642Z-1fd08ede691e",
+          "duration_ms_recorded": 3000
+        },
+        {
+          "stage": "gold",
+          "status": "success",
+          "duration_ms": 617,
+          "peak_rss_bytes": 517718016,
+          "rss_start_bytes": 215932928,
+          "rss_delta_bytes": 301785088,
+          "rows": {
+            "row_counts": {
+              "daily_metrics": 33,
+              "funnel_daily": 165,
+              "retention_cohort": 212,
+              "hourly_metrics": 745
+            },
+            "gmv_cents": 1038291168,
+            "paid_orders": 18036,
+            "min_date": "2026-11-26",
+            "max_date": "2026-12-28"
+          },
+          "summary": {
+            "row_counts": {
+              "daily_metrics": 33,
+              "funnel_daily": 165,
+              "retention_cohort": 212,
+              "hourly_metrics": 745
+            },
+            "gmv_cents": 1038291168,
+            "paid_orders": 18036,
+            "min_date": "2026-11-26",
+            "max_date": "2026-12-28"
+          },
+          "sizes_after": {
+            "raw": {
+              "total_bytes": 256827329,
+              "events_bytes": 252950851,
+              "orders_bytes": 2790179,
+              "users_bytes": 797678,
+              "products_bytes": 284018,
+              "manifest_bytes": 4603
+            },
+            "bronze": {
+              "total_bytes": 19084502,
+              "events": {
+                "files": 30,
+                "rows": 1012994,
+                "bytes": 17907071
+              },
+              "orders": {
+                "files": 30,
+                "rows": 20628,
+                "bytes": 901994
+              },
+              "users": {
+                "files": 1,
+                "rows": 20000,
+                "bytes": 181782
+              },
+              "products": {
+                "files": 1,
+                "rows": 5000,
+                "bytes": 85162
+              },
+              "parse_errors": {
+                "files": 1,
+                "rows": 224,
+                "bytes": 8493
+              },
+              "all_parquet": {
+                "files": 63,
+                "rows": 1058846,
+                "bytes": 19084502
+              }
+            },
+            "silver": {
+              "total_bytes": 19640810,
+              "events": {
+                "files": 1,
+                "rows": 1001187,
+                "bytes": 18581173
+              },
+              "orders": {
+                "files": 1,
+                "rows": 20387,
+                "bytes": 621846
+              },
+              "users": {
+                "files": 1,
+                "rows": 20000,
+                "bytes": 107317
+              },
+              "products": {
+                "files": 1,
+                "rows": 5000,
+                "bytes": 64045
+              },
+              "quarantine_events": {
+                "files": 1,
+                "rows": 12031,
+                "bytes": 252654
+              },
+              "quarantine_orders": {
+                "files": 1,
+                "rows": 241,
+                "bytes": 13775
+              },
+              "all_parquet": {
+                "files": 6,
+                "rows": 1058846,
+                "bytes": 19640810
+              }
+            },
+            "gold": {
+              "total_bytes": 19561,
+              "parquet_rows": 1155,
+              "tables": {
+                "daily_metrics": {
+                  "files": 1,
+                  "rows": 33,
+                  "bytes": 3705
+                },
+                "funnel_daily": {
+                  "files": 1,
+                  "rows": 165,
+                  "bytes": 3942
+                },
+                "retention_cohort": {
+                  "files": 1,
+                  "rows": 212,
+                  "bytes": 2997
+                },
+                "hourly_metrics": {
+                  "files": 1,
+                  "rows": 745,
+                  "bytes": 8917
+                }
+              }
+            },
+            "warehouse_duckdb_bytes": 1323008,
+            "reports_bytes": 0,
+            "workspace_total_bytes": 296895210
+          },
+          "run_id": "20261228T101642Z-1fd08ede691e",
+          "duration_ms_recorded": 558
+        },
+        {
+          "stage": "quality",
+          "status": "success",
+          "duration_ms": 1415,
+          "peak_rss_bytes": 602238976,
+          "rss_start_bytes": 438198272,
+          "rss_delta_bytes": 164040704,
+          "rows": {
+            "status": "pass",
+            "datasets": 8,
+            "checks": 107,
+            "checks_passed": 107,
+            "checks_failed": 0,
+            "failed_errors": 0,
+            "failed_warnings": 0
+          },
+          "summary": {
+            "status": "pass",
+            "generated_at": "2026-12-28T10:17:04+00:00",
+            "datasets": 8,
+            "checks": 107,
+            "checks_passed": 107,
+            "checks_failed": 0,
+            "failed_errors": 0,
+            "failed_warnings": 0,
+            "failed_datasets": [],
+            "failed_checks": [],
+            "report_path": "E:\\Documents\\deepseek-harness\\default-workspace\\datapulse-worktrees\\m4\\.tmp\\bench\\datapulse-bench-1m-6jj4fvoe\\reports\\quality_report.json"
+          },
+          "sizes_after": {
+            "raw": {
+              "total_bytes": 256827329,
+              "events_bytes": 252950851,
+              "orders_bytes": 2790179,
+              "users_bytes": 797678,
+              "products_bytes": 284018,
+              "manifest_bytes": 4603
+            },
+            "bronze": {
+              "total_bytes": 19084502,
+              "events": {
+                "files": 30,
+                "rows": 1012994,
+                "bytes": 17907071
+              },
+              "orders": {
+                "files": 30,
+                "rows": 20628,
+                "bytes": 901994
+              },
+              "users": {
+                "files": 1,
+                "rows": 20000,
+                "bytes": 181782
+              },
+              "products": {
+                "files": 1,
+                "rows": 5000,
+                "bytes": 85162
+              },
+              "parse_errors": {
+                "files": 1,
+                "rows": 224,
+                "bytes": 8493
+              },
+              "all_parquet": {
+                "files": 63,
+                "rows": 1058846,
+                "bytes": 19084502
+              }
+            },
+            "silver": {
+              "total_bytes": 19640810,
+              "events": {
+                "files": 1,
+                "rows": 1001187,
+                "bytes": 18581173
+              },
+              "orders": {
+                "files": 1,
+                "rows": 20387,
+                "bytes": 621846
+              },
+              "users": {
+                "files": 1,
+                "rows": 20000,
+                "bytes": 107317
+              },
+              "products": {
+                "files": 1,
+                "rows": 5000,
+                "bytes": 64045
+              },
+              "quarantine_events": {
+                "files": 1,
+                "rows": 12031,
+                "bytes": 252654
+              },
+              "quarantine_orders": {
+                "files": 1,
+                "rows": 241,
+                "bytes": 13775
+              },
+              "all_parquet": {
+                "files": 6,
+                "rows": 1058846,
+                "bytes": 19640810
+              }
+            },
+            "gold": {
+              "total_bytes": 19561,
+              "parquet_rows": 1155,
+              "tables": {
+                "daily_metrics": {
+                  "files": 1,
+                  "rows": 33,
+                  "bytes": 3705
+                },
+                "funnel_daily": {
+                  "files": 1,
+                  "rows": 165,
+                  "bytes": 3942
+                },
+                "retention_cohort": {
+                  "files": 1,
+                  "rows": 212,
+                  "bytes": 2997
+                },
+                "hourly_metrics": {
+                  "files": 1,
+                  "rows": 745,
+                  "bytes": 8917
+                }
+              }
+            },
+            "warehouse_duckdb_bytes": 1847296,
+            "reports_bytes": 47699,
+            "workspace_total_bytes": 297467197
+          },
+          "run_id": "20261228T101642Z-1fd08ede691e",
+          "duration_ms_recorded": 1369
+        }
+      ],
+      "dataset": {
+        "target_events": 1000000,
+        "start_date": "2026-11-29",
+        "end_date": "2026-12-28",
+        "days": 30,
+        "sessions_per_day": 12029,
+        "sessions_total": 360870,
+        "actual_valid_events": 1001187,
+        "actual_event_rows_raw": 1013218,
+        "actual_events_per_session": 2.77437,
+        "event_late_events": 8748,
+        "event_duplicate_rows": 10015,
+        "event_bad_rows": 2016,
+        "event_bad_rows_by_type": {
+          "future_event_time": 256,
+          "invalid_event_type": 222,
+          "malformed_json": 224,
+          "missing_event_id": 233,
+          "missing_event_time": 222,
+          "missing_event_type": 222,
+          "missing_product_id": 193,
+          "missing_user_id": 212,
+          "orphan_user": 232
+        },
+        "event_partitions": 30,
+        "order_clean_rows": 20387,
+        "order_paid_rows": 18036,
+        "order_cancelled_rows": 2351,
+        "order_duplicate_rows": 205,
+        "order_bad_rows": 36,
+        "order_bad_rows_by_type": {
+          "amount_mismatch": 6,
+          "negative_quantity": 7,
+          "orphan_user": 4,
+          "paid_before_created": 6,
+          "paid_without_paid_at": 7,
+          "unknown_status": 6
+        },
+        "order_rows_raw": 20628,
+        "order_partitions": 30,
+        "dimensions": {
+          "users": 20000,
+          "products": 5000
+        }
+      },
+      "sizes": {
+        "raw": {
+          "total_bytes": 256827329,
+          "events_bytes": 252950851,
+          "orders_bytes": 2790179,
+          "users_bytes": 797678,
+          "products_bytes": 284018,
+          "manifest_bytes": 4603
+        },
+        "bronze": {
+          "total_bytes": 19084502,
+          "events": {
+            "files": 30,
+            "rows": 1012994,
+            "bytes": 17907071
+          },
+          "orders": {
+            "files": 30,
+            "rows": 20628,
+            "bytes": 901994
+          },
+          "users": {
+            "files": 1,
+            "rows": 20000,
+            "bytes": 181782
+          },
+          "products": {
+            "files": 1,
+            "rows": 5000,
+            "bytes": 85162
+          },
+          "parse_errors": {
+            "files": 1,
+            "rows": 224,
+            "bytes": 8493
+          },
+          "all_parquet": {
+            "files": 63,
+            "rows": 1058846,
+            "bytes": 19084502
+          }
+        },
+        "silver": {
+          "total_bytes": 19640810,
+          "events": {
+            "files": 1,
+            "rows": 1001187,
+            "bytes": 18581173
+          },
+          "orders": {
+            "files": 1,
+            "rows": 20387,
+            "bytes": 621846
+          },
+          "users": {
+            "files": 1,
+            "rows": 20000,
+            "bytes": 107317
+          },
+          "products": {
+            "files": 1,
+            "rows": 5000,
+            "bytes": 64045
+          },
+          "quarantine_events": {
+            "files": 1,
+            "rows": 12031,
+            "bytes": 252654
+          },
+          "quarantine_orders": {
+            "files": 1,
+            "rows": 241,
+            "bytes": 13775
+          },
+          "all_parquet": {
+            "files": 6,
+            "rows": 1058846,
+            "bytes": 19640810
+          }
+        },
+        "gold": {
+          "total_bytes": 19561,
+          "parquet_rows": 1155,
+          "tables": {
+            "daily_metrics": {
+              "files": 1,
+              "rows": 33,
+              "bytes": 3705
+            },
+            "funnel_daily": {
+              "files": 1,
+              "rows": 165,
+              "bytes": 3942
+            },
+            "retention_cohort": {
+              "files": 1,
+              "rows": 212,
+              "bytes": 2997
+            },
+            "hourly_metrics": {
+              "files": 1,
+              "rows": 745,
+              "bytes": 8917
+            }
+          }
+        },
+        "warehouse_duckdb_bytes": 1847296,
+        "reports_bytes": 47699,
+        "workspace_total_bytes": 297467197
+      },
+      "workdir_cleaned": true,
+      "cleanup_error": null
+    },
+    {
+      "repeat": 2,
+      "label": "1m",
+      "workdir": "E:\\Documents\\deepseek-harness\\default-workspace\\datapulse-worktrees\\m4\\.tmp\\bench\\datapulse-bench-1m-iizn1cke",
+      "run_id": "20261228T101705Z-323509d1701f",
+      "status": "success",
+      "failed_stage": null,
+      "error": null,
+      "started_at": "2026-12-28T10:17:05+00:00",
+      "finished_at": "2026-12-28T10:17:27+00:00",
+      "duration_ms": 22852,
+      "pipeline_duration_ms": 14070,
+      "baseline_rss_bytes": 226689024,
+      "peak_rss_bytes": 789696512,
+      "ops_pipeline_runs_for_run_id": 4,
+      "stages": [
+        {
+          "stage": "generate",
+          "status": "success",
+          "duration_ms": 8399,
+          "peak_rss_bytes": 233639936,
+          "rss_start_bytes": 226713600,
+          "rss_delta_bytes": 6926336,
+          "rows": {
+            "valid_events": 1001187,
+            "total_raw_event_rows": 1013218,
+            "order_clean_rows": 20387,
+            "order_rows_raw": 20628
+          },
+          "sizes_after": {
+            "raw": {
+              "total_bytes": 256827329,
+              "events_bytes": 252950851,
+              "orders_bytes": 2790179,
+              "users_bytes": 797678,
+              "products_bytes": 284018,
+              "manifest_bytes": 4603
+            },
+            "bronze": {
+              "total_bytes": 0,
+              "events": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "orders": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "users": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "products": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "parse_errors": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "all_parquet": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              }
+            },
+            "silver": {
+              "total_bytes": 0,
+              "events": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "orders": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "users": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "products": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "quarantine_events": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "quarantine_orders": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "all_parquet": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              }
+            },
+            "gold": {
+              "total_bytes": 0,
+              "parquet_rows": 0,
+              "tables": {
+                "daily_metrics": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                },
+                "funnel_daily": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                },
+                "retention_cohort": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                },
+                "hourly_metrics": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                }
+              }
+            },
+            "warehouse_duckdb_bytes": 0,
+            "reports_bytes": 0,
+            "workspace_total_bytes": 256827329
+          }
+        },
+        {
+          "stage": "ingest",
+          "status": "success",
+          "duration_ms": 7655,
+          "peak_rss_bytes": 283705344,
+          "rss_start_bytes": 232591360,
+          "rss_delta_bytes": 51113984,
+          "rows": {
+            "event_raw_rows": 1012994,
+            "order_raw_rows": 20628,
+            "parse_errors": 224,
+            "users": 20000,
+            "products": 5000
+          },
+          "summary": {
+            "mode": "full",
+            "start_date": null,
+            "end_date": null,
+            "noop": false,
+            "users": 20000,
+            "products": 5000,
+            "event_raw_rows": 1012994,
+            "order_raw_rows": 20628,
+            "parse_errors": 224,
+            "parse_error_sources": {
+              "events": 224
+            },
+            "total_bronze_parse_errors": 224,
+            "partitions": [
+              {
+                "date": "2026-11-29",
+                "event_json_rows": 33705,
+                "order_rows": 659
+              },
+              {
+                "date": "2026-11-30",
+                "event_json_rows": 33835,
+                "order_rows": 710
+              },
+              {
+                "date": "2026-12-01",
+                "event_json_rows": 33675,
+                "order_rows": 694
+              },
+              {
+                "date": "2026-12-02",
+                "event_json_rows": 33715,
+                "order_rows": 675
+              },
+              {
+                "date": "2026-12-03",
+                "event_json_rows": 33635,
+                "order_rows": 647
+              },
+              {
+                "date": "2026-12-04",
+                "event_json_rows": 33664,
+                "order_rows": 664
+              },
+              {
+                "date": "2026-12-05",
+                "event_json_rows": 33660,
+                "order_rows": 697
+              },
+              {
+                "date": "2026-12-06",
+                "event_json_rows": 34020,
+                "order_rows": 741
+              },
+              {
+                "date": "2026-12-07",
+                "event_json_rows": 33749,
+                "order_rows": 691
+              },
+              {
+                "date": "2026-12-08",
+                "event_json_rows": 33671,
+                "order_rows": 680
+              },
+              {
+                "date": "2026-12-09",
+                "event_json_rows": 33761,
+                "order_rows": 698
+              },
+              {
+                "date": "2026-12-10",
+                "event_json_rows": 33793,
+                "order_rows": 697
+              },
+              {
+                "date": "2026-12-11",
+                "event_json_rows": 33761,
+                "order_rows": 718
+              },
+              {
+                "date": "2026-12-12",
+                "event_json_rows": 33789,
+                "order_rows": 700
+              },
+              {
+                "date": "2026-12-13",
+                "event_json_rows": 33902,
+                "order_rows": 689
+              },
+              {
+                "date": "2026-12-14",
+                "event_json_rows": 33965,
+                "order_rows": 686
+              },
+              {
+                "date": "2026-12-15",
+                "event_json_rows": 33878,
+                "order_rows": 732
+              },
+              {
+                "date": "2026-12-16",
+                "event_json_rows": 33667,
+                "order_rows": 673
+              },
+              {
+                "date": "2026-12-17",
+                "event_json_rows": 33554,
+                "order_rows": 664
+              },
+              {
+                "date": "2026-12-18",
+                "event_json_rows": 33769,
+                "order_rows": 720
+              },
+              {
+                "date": "2026-12-19",
+                "event_json_rows": 33796,
+                "order_rows": 689
+              },
+              {
+                "date": "2026-12-20",
+                "event_json_rows": 33757,
+                "order_rows": 698
+              },
+              {
+                "date": "2026-12-21",
+                "event_json_rows": 34165,
+                "order_rows": 719
+              },
+              {
+                "date": "2026-12-22",
+                "event_json_rows": 33841,
+                "order_rows": 715
+              },
+              {
+                "date": "2026-12-23",
+                "event_json_rows": 33577,
+                "order_rows": 638
+              },
+              {
+                "date": "2026-12-24",
+                "event_json_rows": 33586,
+                "order_rows": 636
+              },
+              {
+                "date": "2026-12-25",
+                "event_json_rows": 33671,
+                "order_rows": 673
+              },
+              {
+                "date": "2026-12-26",
+                "event_json_rows": 33783,
+                "order_rows": 671
+              },
+              {
+                "date": "2026-12-27",
+                "event_json_rows": 33891,
+                "order_rows": 702
+              },
+              {
+                "date": "2026-12-28",
+                "event_json_rows": 33759,
+                "order_rows": 652
+              }
+            ],
+            "new_event_partitions": [
+              "2026-11-29",
+              "2026-11-30",
+              "2026-12-01",
+              "2026-12-02",
+              "2026-12-03",
+              "2026-12-04",
+              "2026-12-05",
+              "2026-12-06",
+              "2026-12-07",
+              "2026-12-08",
+              "2026-12-09",
+              "2026-12-10",
+              "2026-12-11",
+              "2026-12-12",
+              "2026-12-13",
+              "2026-12-14",
+              "2026-12-15",
+              "2026-12-16",
+              "2026-12-17",
+              "2026-12-18",
+              "2026-12-19",
+              "2026-12-20",
+              "2026-12-21",
+              "2026-12-22",
+              "2026-12-23",
+              "2026-12-24",
+              "2026-12-25",
+              "2026-12-26",
+              "2026-12-27",
+              "2026-12-28"
+            ],
+            "new_order_partitions": [
+              "2026-11-29",
+              "2026-11-30",
+              "2026-12-01",
+              "2026-12-02",
+              "2026-12-03",
+              "2026-12-04",
+              "2026-12-05",
+              "2026-12-06",
+              "2026-12-07",
+              "2026-12-08",
+              "2026-12-09",
+              "2026-12-10",
+              "2026-12-11",
+              "2026-12-12",
+              "2026-12-13",
+              "2026-12-14",
+              "2026-12-15",
+              "2026-12-16",
+              "2026-12-17",
+              "2026-12-18",
+              "2026-12-19",
+              "2026-12-20",
+              "2026-12-21",
+              "2026-12-22",
+              "2026-12-23",
+              "2026-12-24",
+              "2026-12-25",
+              "2026-12-26",
+              "2026-12-27",
+              "2026-12-28"
+            ],
+            "skipped_event_partitions": [],
+            "skipped_order_partitions": [],
+            "watermarks": {
+              "events": "2026-12-28",
+              "orders": "2026-12-28"
+            }
+          },
+          "sizes_after": {
+            "raw": {
+              "total_bytes": 256827329,
+              "events_bytes": 252950851,
+              "orders_bytes": 2790179,
+              "users_bytes": 797678,
+              "products_bytes": 284018,
+              "manifest_bytes": 4603
+            },
+            "bronze": {
+              "total_bytes": 19084502,
+              "events": {
+                "files": 30,
+                "rows": 1012994,
+                "bytes": 17907071
+              },
+              "orders": {
+                "files": 30,
+                "rows": 20628,
+                "bytes": 901994
+              },
+              "users": {
+                "files": 1,
+                "rows": 20000,
+                "bytes": 181782
+              },
+              "products": {
+                "files": 1,
+                "rows": 5000,
+                "bytes": 85162
+              },
+              "parse_errors": {
+                "files": 1,
+                "rows": 224,
+                "bytes": 8493
+              },
+              "all_parquet": {
+                "files": 63,
+                "rows": 1058846,
+                "bytes": 19084502
+              }
+            },
+            "silver": {
+              "total_bytes": 0,
+              "events": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "orders": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "users": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "products": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "quarantine_events": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "quarantine_orders": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "all_parquet": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              }
+            },
+            "gold": {
+              "total_bytes": 0,
+              "parquet_rows": 0,
+              "tables": {
+                "daily_metrics": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                },
+                "funnel_daily": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                },
+                "retention_cohort": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                },
+                "hourly_metrics": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                }
+              }
+            },
+            "warehouse_duckdb_bytes": 1323008,
+            "reports_bytes": 0,
+            "workspace_total_bytes": 277234839
+          },
+          "run_id": "20261228T101705Z-323509d1701f",
+          "duration_ms_recorded": 7605
+        },
+        {
+          "stage": "transform",
+          "status": "success",
+          "duration_ms": 4177,
+          "peak_rss_bytes": 789696512,
+          "rss_start_bytes": 282398720,
+          "rss_delta_bytes": 507297792,
+          "rows": {
+            "events": 1001187,
+            "events_late": 8748,
+            "orders": 20387,
+            "users": 20000,
+            "products": 5000,
+            "quarantine_events": 12031,
+            "quarantine_orders": 241,
+            "events_quarantine_duplicates": 10015,
+            "events_quarantine_parse_errors": 224,
+            "events_quarantine_invalid": 1792,
+            "orders_quarantine_duplicates": 205,
+            "orders_quarantine_parse_errors": 0,
+            "orders_quarantine_invalid": 36
+          },
+          "summary": {
+            "users": 20000,
+            "products": 5000,
+            "events": 1001187,
+            "events_late": 8748,
+            "orders": 20387,
+            "quarantine_events": 12031,
+            "quarantine_orders": 241,
+            "events_quarantine_duplicates": 10015,
+            "events_quarantine_parse_errors": 224,
+            "events_quarantine_invalid": 1792,
+            "orders_quarantine_duplicates": 205,
+            "orders_quarantine_parse_errors": 0,
+            "orders_quarantine_invalid": 36
+          },
+          "sizes_after": {
+            "raw": {
+              "total_bytes": 256827329,
+              "events_bytes": 252950851,
+              "orders_bytes": 2790179,
+              "users_bytes": 797678,
+              "products_bytes": 284018,
+              "manifest_bytes": 4603
+            },
+            "bronze": {
+              "total_bytes": 19084502,
+              "events": {
+                "files": 30,
+                "rows": 1012994,
+                "bytes": 17907071
+              },
+              "orders": {
+                "files": 30,
+                "rows": 20628,
+                "bytes": 901994
+              },
+              "users": {
+                "files": 1,
+                "rows": 20000,
+                "bytes": 181782
+              },
+              "products": {
+                "files": 1,
+                "rows": 5000,
+                "bytes": 85162
+              },
+              "parse_errors": {
+                "files": 1,
+                "rows": 224,
+                "bytes": 8493
+              },
+              "all_parquet": {
+                "files": 63,
+                "rows": 1058846,
+                "bytes": 19084502
+              }
+            },
+            "silver": {
+              "total_bytes": 19660914,
+              "events": {
+                "files": 1,
+                "rows": 1001187,
+                "bytes": 18600507
+              },
+              "orders": {
+                "files": 1,
+                "rows": 20387,
+                "bytes": 621669
+              },
+              "users": {
+                "files": 1,
+                "rows": 20000,
+                "bytes": 107888
+              },
+              "products": {
+                "files": 1,
+                "rows": 5000,
+                "bytes": 64046
+              },
+              "quarantine_events": {
+                "files": 1,
+                "rows": 12031,
+                "bytes": 253023
+              },
+              "quarantine_orders": {
+                "files": 1,
+                "rows": 241,
+                "bytes": 13781
+              },
+              "all_parquet": {
+                "files": 6,
+                "rows": 1058846,
+                "bytes": 19660914
+              }
+            },
+            "gold": {
+              "total_bytes": 0,
+              "parquet_rows": 0,
+              "tables": {
+                "daily_metrics": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                },
+                "funnel_daily": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                },
+                "retention_cohort": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                },
+                "hourly_metrics": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                }
+              }
+            },
+            "warehouse_duckdb_bytes": 1847296,
+            "reports_bytes": 0,
+            "workspace_total_bytes": 297420041
+          },
+          "run_id": "20261228T101705Z-323509d1701f",
+          "duration_ms_recorded": 4125
+        },
+        {
+          "stage": "gold",
+          "status": "success",
+          "duration_ms": 737,
+          "peak_rss_bytes": 560631808,
+          "rss_start_bytes": 266113024,
+          "rss_delta_bytes": 294518784,
+          "rows": {
+            "row_counts": {
+              "daily_metrics": 33,
+              "funnel_daily": 165,
+              "retention_cohort": 212,
+              "hourly_metrics": 745
+            },
+            "gmv_cents": 1038291168,
+            "paid_orders": 18036,
+            "min_date": "2026-11-26",
+            "max_date": "2026-12-28"
+          },
+          "summary": {
+            "row_counts": {
+              "daily_metrics": 33,
+              "funnel_daily": 165,
+              "retention_cohort": 212,
+              "hourly_metrics": 745
+            },
+            "gmv_cents": 1038291168,
+            "paid_orders": 18036,
+            "min_date": "2026-11-26",
+            "max_date": "2026-12-28"
+          },
+          "sizes_after": {
+            "raw": {
+              "total_bytes": 256827329,
+              "events_bytes": 252950851,
+              "orders_bytes": 2790179,
+              "users_bytes": 797678,
+              "products_bytes": 284018,
+              "manifest_bytes": 4603
+            },
+            "bronze": {
+              "total_bytes": 19084502,
+              "events": {
+                "files": 30,
+                "rows": 1012994,
+                "bytes": 17907071
+              },
+              "orders": {
+                "files": 30,
+                "rows": 20628,
+                "bytes": 901994
+              },
+              "users": {
+                "files": 1,
+                "rows": 20000,
+                "bytes": 181782
+              },
+              "products": {
+                "files": 1,
+                "rows": 5000,
+                "bytes": 85162
+              },
+              "parse_errors": {
+                "files": 1,
+                "rows": 224,
+                "bytes": 8493
+              },
+              "all_parquet": {
+                "files": 63,
+                "rows": 1058846,
+                "bytes": 19084502
+              }
+            },
+            "silver": {
+              "total_bytes": 19660914,
+              "events": {
+                "files": 1,
+                "rows": 1001187,
+                "bytes": 18600507
+              },
+              "orders": {
+                "files": 1,
+                "rows": 20387,
+                "bytes": 621669
+              },
+              "users": {
+                "files": 1,
+                "rows": 20000,
+                "bytes": 107888
+              },
+              "products": {
+                "files": 1,
+                "rows": 5000,
+                "bytes": 64046
+              },
+              "quarantine_events": {
+                "files": 1,
+                "rows": 12031,
+                "bytes": 253023
+              },
+              "quarantine_orders": {
+                "files": 1,
+                "rows": 241,
+                "bytes": 13781
+              },
+              "all_parquet": {
+                "files": 6,
+                "rows": 1058846,
+                "bytes": 19660914
+              }
+            },
+            "gold": {
+              "total_bytes": 19561,
+              "parquet_rows": 1155,
+              "tables": {
+                "daily_metrics": {
+                  "files": 1,
+                  "rows": 33,
+                  "bytes": 3705
+                },
+                "funnel_daily": {
+                  "files": 1,
+                  "rows": 165,
+                  "bytes": 3942
+                },
+                "retention_cohort": {
+                  "files": 1,
+                  "rows": 212,
+                  "bytes": 2997
+                },
+                "hourly_metrics": {
+                  "files": 1,
+                  "rows": 745,
+                  "bytes": 8917
+                }
+              }
+            },
+            "warehouse_duckdb_bytes": 1323008,
+            "reports_bytes": 0,
+            "workspace_total_bytes": 296915314
+          },
+          "run_id": "20261228T101705Z-323509d1701f",
+          "duration_ms_recorded": 683
+        },
+        {
+          "stage": "quality",
+          "status": "success",
+          "duration_ms": 1501,
+          "peak_rss_bytes": 669761536,
+          "rss_start_bytes": 267898880,
+          "rss_delta_bytes": 401862656,
+          "rows": {
+            "status": "pass",
+            "datasets": 8,
+            "checks": 107,
+            "checks_passed": 107,
+            "checks_failed": 0,
+            "failed_errors": 0,
+            "failed_warnings": 0
+          },
+          "summary": {
+            "status": "pass",
+            "generated_at": "2026-12-28T10:17:27+00:00",
+            "datasets": 8,
+            "checks": 107,
+            "checks_passed": 107,
+            "checks_failed": 0,
+            "failed_errors": 0,
+            "failed_warnings": 0,
+            "failed_datasets": [],
+            "failed_checks": [],
+            "report_path": "E:\\Documents\\deepseek-harness\\default-workspace\\datapulse-worktrees\\m4\\.tmp\\bench\\datapulse-bench-1m-iizn1cke\\reports\\quality_report.json"
+          },
+          "sizes_after": {
+            "raw": {
+              "total_bytes": 256827329,
+              "events_bytes": 252950851,
+              "orders_bytes": 2790179,
+              "users_bytes": 797678,
+              "products_bytes": 284018,
+              "manifest_bytes": 4603
+            },
+            "bronze": {
+              "total_bytes": 19084502,
+              "events": {
+                "files": 30,
+                "rows": 1012994,
+                "bytes": 17907071
+              },
+              "orders": {
+                "files": 30,
+                "rows": 20628,
+                "bytes": 901994
+              },
+              "users": {
+                "files": 1,
+                "rows": 20000,
+                "bytes": 181782
+              },
+              "products": {
+                "files": 1,
+                "rows": 5000,
+                "bytes": 85162
+              },
+              "parse_errors": {
+                "files": 1,
+                "rows": 224,
+                "bytes": 8493
+              },
+              "all_parquet": {
+                "files": 63,
+                "rows": 1058846,
+                "bytes": 19084502
+              }
+            },
+            "silver": {
+              "total_bytes": 19660914,
+              "events": {
+                "files": 1,
+                "rows": 1001187,
+                "bytes": 18600507
+              },
+              "orders": {
+                "files": 1,
+                "rows": 20387,
+                "bytes": 621669
+              },
+              "users": {
+                "files": 1,
+                "rows": 20000,
+                "bytes": 107888
+              },
+              "products": {
+                "files": 1,
+                "rows": 5000,
+                "bytes": 64046
+              },
+              "quarantine_events": {
+                "files": 1,
+                "rows": 12031,
+                "bytes": 253023
+              },
+              "quarantine_orders": {
+                "files": 1,
+                "rows": 241,
+                "bytes": 13781
+              },
+              "all_parquet": {
+                "files": 6,
+                "rows": 1058846,
+                "bytes": 19660914
+              }
+            },
+            "gold": {
+              "total_bytes": 19561,
+              "parquet_rows": 1155,
+              "tables": {
+                "daily_metrics": {
+                  "files": 1,
+                  "rows": 33,
+                  "bytes": 3705
+                },
+                "funnel_daily": {
+                  "files": 1,
+                  "rows": 165,
+                  "bytes": 3942
+                },
+                "retention_cohort": {
+                  "files": 1,
+                  "rows": 212,
+                  "bytes": 2997
+                },
+                "hourly_metrics": {
+                  "files": 1,
+                  "rows": 745,
+                  "bytes": 8917
+                }
+              }
+            },
+            "warehouse_duckdb_bytes": 1847296,
+            "reports_bytes": 47699,
+            "workspace_total_bytes": 297487301
+          },
+          "run_id": "20261228T101705Z-323509d1701f",
+          "duration_ms_recorded": 1456
+        }
+      ],
+      "dataset": {
+        "target_events": 1000000,
+        "start_date": "2026-11-29",
+        "end_date": "2026-12-28",
+        "days": 30,
+        "sessions_per_day": 12029,
+        "sessions_total": 360870,
+        "actual_valid_events": 1001187,
+        "actual_event_rows_raw": 1013218,
+        "actual_events_per_session": 2.77437,
+        "event_late_events": 8748,
+        "event_duplicate_rows": 10015,
+        "event_bad_rows": 2016,
+        "event_bad_rows_by_type": {
+          "future_event_time": 256,
+          "invalid_event_type": 222,
+          "malformed_json": 224,
+          "missing_event_id": 233,
+          "missing_event_time": 222,
+          "missing_event_type": 222,
+          "missing_product_id": 193,
+          "missing_user_id": 212,
+          "orphan_user": 232
+        },
+        "event_partitions": 30,
+        "order_clean_rows": 20387,
+        "order_paid_rows": 18036,
+        "order_cancelled_rows": 2351,
+        "order_duplicate_rows": 205,
+        "order_bad_rows": 36,
+        "order_bad_rows_by_type": {
+          "amount_mismatch": 6,
+          "negative_quantity": 7,
+          "orphan_user": 4,
+          "paid_before_created": 6,
+          "paid_without_paid_at": 7,
+          "unknown_status": 6
+        },
+        "order_rows_raw": 20628,
+        "order_partitions": 30,
+        "dimensions": {
+          "users": 20000,
+          "products": 5000
+        }
+      },
+      "sizes": {
+        "raw": {
+          "total_bytes": 256827329,
+          "events_bytes": 252950851,
+          "orders_bytes": 2790179,
+          "users_bytes": 797678,
+          "products_bytes": 284018,
+          "manifest_bytes": 4603
+        },
+        "bronze": {
+          "total_bytes": 19084502,
+          "events": {
+            "files": 30,
+            "rows": 1012994,
+            "bytes": 17907071
+          },
+          "orders": {
+            "files": 30,
+            "rows": 20628,
+            "bytes": 901994
+          },
+          "users": {
+            "files": 1,
+            "rows": 20000,
+            "bytes": 181782
+          },
+          "products": {
+            "files": 1,
+            "rows": 5000,
+            "bytes": 85162
+          },
+          "parse_errors": {
+            "files": 1,
+            "rows": 224,
+            "bytes": 8493
+          },
+          "all_parquet": {
+            "files": 63,
+            "rows": 1058846,
+            "bytes": 19084502
+          }
+        },
+        "silver": {
+          "total_bytes": 19660914,
+          "events": {
+            "files": 1,
+            "rows": 1001187,
+            "bytes": 18600507
+          },
+          "orders": {
+            "files": 1,
+            "rows": 20387,
+            "bytes": 621669
+          },
+          "users": {
+            "files": 1,
+            "rows": 20000,
+            "bytes": 107888
+          },
+          "products": {
+            "files": 1,
+            "rows": 5000,
+            "bytes": 64046
+          },
+          "quarantine_events": {
+            "files": 1,
+            "rows": 12031,
+            "bytes": 253023
+          },
+          "quarantine_orders": {
+            "files": 1,
+            "rows": 241,
+            "bytes": 13781
+          },
+          "all_parquet": {
+            "files": 6,
+            "rows": 1058846,
+            "bytes": 19660914
+          }
+        },
+        "gold": {
+          "total_bytes": 19561,
+          "parquet_rows": 1155,
+          "tables": {
+            "daily_metrics": {
+              "files": 1,
+              "rows": 33,
+              "bytes": 3705
+            },
+            "funnel_daily": {
+              "files": 1,
+              "rows": 165,
+              "bytes": 3942
+            },
+            "retention_cohort": {
+              "files": 1,
+              "rows": 212,
+              "bytes": 2997
+            },
+            "hourly_metrics": {
+              "files": 1,
+              "rows": 745,
+              "bytes": 8917
+            }
+          }
+        },
+        "warehouse_duckdb_bytes": 1847296,
+        "reports_bytes": 47699,
+        "workspace_total_bytes": 297487301
+      },
+      "workdir_cleaned": true,
+      "cleanup_error": null
+    },
+    {
+      "repeat": 3,
+      "label": "1m",
+      "workdir": "E:\\Documents\\deepseek-harness\\default-workspace\\datapulse-worktrees\\m4\\.tmp\\bench\\datapulse-bench-1m-c6bwnjug",
+      "run_id": "20261228T101727Z-b3911ee91896",
+      "status": "success",
+      "failed_stage": null,
+      "error": null,
+      "started_at": "2026-12-28T10:17:27+00:00",
+      "finished_at": "2026-12-28T10:17:50+00:00",
+      "duration_ms": 22739,
+      "pipeline_duration_ms": 14021,
+      "baseline_rss_bytes": 268353536,
+      "peak_rss_bytes": 853577728,
+      "ops_pipeline_runs_for_run_id": 4,
+      "stages": [
+        {
+          "stage": "generate",
+          "status": "success",
+          "duration_ms": 8364,
+          "peak_rss_bytes": 272666624,
+          "rss_start_bytes": 268378112,
+          "rss_delta_bytes": 4288512,
+          "rows": {
+            "valid_events": 1001187,
+            "total_raw_event_rows": 1013218,
+            "order_clean_rows": 20387,
+            "order_rows_raw": 20628
+          },
+          "sizes_after": {
+            "raw": {
+              "total_bytes": 256827329,
+              "events_bytes": 252950851,
+              "orders_bytes": 2790179,
+              "users_bytes": 797678,
+              "products_bytes": 284018,
+              "manifest_bytes": 4603
+            },
+            "bronze": {
+              "total_bytes": 0,
+              "events": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "orders": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "users": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "products": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "parse_errors": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "all_parquet": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              }
+            },
+            "silver": {
+              "total_bytes": 0,
+              "events": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "orders": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "users": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "products": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "quarantine_events": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "quarantine_orders": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "all_parquet": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              }
+            },
+            "gold": {
+              "total_bytes": 0,
+              "parquet_rows": 0,
+              "tables": {
+                "daily_metrics": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                },
+                "funnel_daily": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                },
+                "retention_cohort": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                },
+                "hourly_metrics": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                }
+              }
+            },
+            "warehouse_duckdb_bytes": 0,
+            "reports_bytes": 0,
+            "workspace_total_bytes": 256827329
+          }
+        },
+        {
+          "stage": "ingest",
+          "status": "success",
+          "duration_ms": 7367,
+          "peak_rss_bytes": 291323904,
+          "rss_start_bytes": 271618048,
+          "rss_delta_bytes": 19705856,
+          "rows": {
+            "event_raw_rows": 1012994,
+            "order_raw_rows": 20628,
+            "parse_errors": 224,
+            "users": 20000,
+            "products": 5000
+          },
+          "summary": {
+            "mode": "full",
+            "start_date": null,
+            "end_date": null,
+            "noop": false,
+            "users": 20000,
+            "products": 5000,
+            "event_raw_rows": 1012994,
+            "order_raw_rows": 20628,
+            "parse_errors": 224,
+            "parse_error_sources": {
+              "events": 224
+            },
+            "total_bronze_parse_errors": 224,
+            "partitions": [
+              {
+                "date": "2026-11-29",
+                "event_json_rows": 33705,
+                "order_rows": 659
+              },
+              {
+                "date": "2026-11-30",
+                "event_json_rows": 33835,
+                "order_rows": 710
+              },
+              {
+                "date": "2026-12-01",
+                "event_json_rows": 33675,
+                "order_rows": 694
+              },
+              {
+                "date": "2026-12-02",
+                "event_json_rows": 33715,
+                "order_rows": 675
+              },
+              {
+                "date": "2026-12-03",
+                "event_json_rows": 33635,
+                "order_rows": 647
+              },
+              {
+                "date": "2026-12-04",
+                "event_json_rows": 33664,
+                "order_rows": 664
+              },
+              {
+                "date": "2026-12-05",
+                "event_json_rows": 33660,
+                "order_rows": 697
+              },
+              {
+                "date": "2026-12-06",
+                "event_json_rows": 34020,
+                "order_rows": 741
+              },
+              {
+                "date": "2026-12-07",
+                "event_json_rows": 33749,
+                "order_rows": 691
+              },
+              {
+                "date": "2026-12-08",
+                "event_json_rows": 33671,
+                "order_rows": 680
+              },
+              {
+                "date": "2026-12-09",
+                "event_json_rows": 33761,
+                "order_rows": 698
+              },
+              {
+                "date": "2026-12-10",
+                "event_json_rows": 33793,
+                "order_rows": 697
+              },
+              {
+                "date": "2026-12-11",
+                "event_json_rows": 33761,
+                "order_rows": 718
+              },
+              {
+                "date": "2026-12-12",
+                "event_json_rows": 33789,
+                "order_rows": 700
+              },
+              {
+                "date": "2026-12-13",
+                "event_json_rows": 33902,
+                "order_rows": 689
+              },
+              {
+                "date": "2026-12-14",
+                "event_json_rows": 33965,
+                "order_rows": 686
+              },
+              {
+                "date": "2026-12-15",
+                "event_json_rows": 33878,
+                "order_rows": 732
+              },
+              {
+                "date": "2026-12-16",
+                "event_json_rows": 33667,
+                "order_rows": 673
+              },
+              {
+                "date": "2026-12-17",
+                "event_json_rows": 33554,
+                "order_rows": 664
+              },
+              {
+                "date": "2026-12-18",
+                "event_json_rows": 33769,
+                "order_rows": 720
+              },
+              {
+                "date": "2026-12-19",
+                "event_json_rows": 33796,
+                "order_rows": 689
+              },
+              {
+                "date": "2026-12-20",
+                "event_json_rows": 33757,
+                "order_rows": 698
+              },
+              {
+                "date": "2026-12-21",
+                "event_json_rows": 34165,
+                "order_rows": 719
+              },
+              {
+                "date": "2026-12-22",
+                "event_json_rows": 33841,
+                "order_rows": 715
+              },
+              {
+                "date": "2026-12-23",
+                "event_json_rows": 33577,
+                "order_rows": 638
+              },
+              {
+                "date": "2026-12-24",
+                "event_json_rows": 33586,
+                "order_rows": 636
+              },
+              {
+                "date": "2026-12-25",
+                "event_json_rows": 33671,
+                "order_rows": 673
+              },
+              {
+                "date": "2026-12-26",
+                "event_json_rows": 33783,
+                "order_rows": 671
+              },
+              {
+                "date": "2026-12-27",
+                "event_json_rows": 33891,
+                "order_rows": 702
+              },
+              {
+                "date": "2026-12-28",
+                "event_json_rows": 33759,
+                "order_rows": 652
+              }
+            ],
+            "new_event_partitions": [
+              "2026-11-29",
+              "2026-11-30",
+              "2026-12-01",
+              "2026-12-02",
+              "2026-12-03",
+              "2026-12-04",
+              "2026-12-05",
+              "2026-12-06",
+              "2026-12-07",
+              "2026-12-08",
+              "2026-12-09",
+              "2026-12-10",
+              "2026-12-11",
+              "2026-12-12",
+              "2026-12-13",
+              "2026-12-14",
+              "2026-12-15",
+              "2026-12-16",
+              "2026-12-17",
+              "2026-12-18",
+              "2026-12-19",
+              "2026-12-20",
+              "2026-12-21",
+              "2026-12-22",
+              "2026-12-23",
+              "2026-12-24",
+              "2026-12-25",
+              "2026-12-26",
+              "2026-12-27",
+              "2026-12-28"
+            ],
+            "new_order_partitions": [
+              "2026-11-29",
+              "2026-11-30",
+              "2026-12-01",
+              "2026-12-02",
+              "2026-12-03",
+              "2026-12-04",
+              "2026-12-05",
+              "2026-12-06",
+              "2026-12-07",
+              "2026-12-08",
+              "2026-12-09",
+              "2026-12-10",
+              "2026-12-11",
+              "2026-12-12",
+              "2026-12-13",
+              "2026-12-14",
+              "2026-12-15",
+              "2026-12-16",
+              "2026-12-17",
+              "2026-12-18",
+              "2026-12-19",
+              "2026-12-20",
+              "2026-12-21",
+              "2026-12-22",
+              "2026-12-23",
+              "2026-12-24",
+              "2026-12-25",
+              "2026-12-26",
+              "2026-12-27",
+              "2026-12-28"
+            ],
+            "skipped_event_partitions": [],
+            "skipped_order_partitions": [],
+            "watermarks": {
+              "events": "2026-12-28",
+              "orders": "2026-12-28"
+            }
+          },
+          "sizes_after": {
+            "raw": {
+              "total_bytes": 256827329,
+              "events_bytes": 252950851,
+              "orders_bytes": 2790179,
+              "users_bytes": 797678,
+              "products_bytes": 284018,
+              "manifest_bytes": 4603
+            },
+            "bronze": {
+              "total_bytes": 19084502,
+              "events": {
+                "files": 30,
+                "rows": 1012994,
+                "bytes": 17907071
+              },
+              "orders": {
+                "files": 30,
+                "rows": 20628,
+                "bytes": 901994
+              },
+              "users": {
+                "files": 1,
+                "rows": 20000,
+                "bytes": 181782
+              },
+              "products": {
+                "files": 1,
+                "rows": 5000,
+                "bytes": 85162
+              },
+              "parse_errors": {
+                "files": 1,
+                "rows": 224,
+                "bytes": 8493
+              },
+              "all_parquet": {
+                "files": 63,
+                "rows": 1058846,
+                "bytes": 19084502
+              }
+            },
+            "silver": {
+              "total_bytes": 0,
+              "events": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "orders": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "users": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "products": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "quarantine_events": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "quarantine_orders": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              },
+              "all_parquet": {
+                "files": 0,
+                "rows": 0,
+                "bytes": 0
+              }
+            },
+            "gold": {
+              "total_bytes": 0,
+              "parquet_rows": 0,
+              "tables": {
+                "daily_metrics": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                },
+                "funnel_daily": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                },
+                "retention_cohort": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                },
+                "hourly_metrics": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                }
+              }
+            },
+            "warehouse_duckdb_bytes": 1323008,
+            "reports_bytes": 0,
+            "workspace_total_bytes": 277234839
+          },
+          "run_id": "20261228T101727Z-b3911ee91896",
+          "duration_ms_recorded": 7312
+        },
+        {
+          "stage": "transform",
+          "status": "success",
+          "duration_ms": 4210,
+          "peak_rss_bytes": 853577728,
+          "rss_start_bytes": 275894272,
+          "rss_delta_bytes": 577683456,
+          "rows": {
+            "events": 1001187,
+            "events_late": 8748,
+            "orders": 20387,
+            "users": 20000,
+            "products": 5000,
+            "quarantine_events": 12031,
+            "quarantine_orders": 241,
+            "events_quarantine_duplicates": 10015,
+            "events_quarantine_parse_errors": 224,
+            "events_quarantine_invalid": 1792,
+            "orders_quarantine_duplicates": 205,
+            "orders_quarantine_parse_errors": 0,
+            "orders_quarantine_invalid": 36
+          },
+          "summary": {
+            "users": 20000,
+            "products": 5000,
+            "events": 1001187,
+            "events_late": 8748,
+            "orders": 20387,
+            "quarantine_events": 12031,
+            "quarantine_orders": 241,
+            "events_quarantine_duplicates": 10015,
+            "events_quarantine_parse_errors": 224,
+            "events_quarantine_invalid": 1792,
+            "orders_quarantine_duplicates": 205,
+            "orders_quarantine_parse_errors": 0,
+            "orders_quarantine_invalid": 36
+          },
+          "sizes_after": {
+            "raw": {
+              "total_bytes": 256827329,
+              "events_bytes": 252950851,
+              "orders_bytes": 2790179,
+              "users_bytes": 797678,
+              "products_bytes": 284018,
+              "manifest_bytes": 4603
+            },
+            "bronze": {
+              "total_bytes": 19084502,
+              "events": {
+                "files": 30,
+                "rows": 1012994,
+                "bytes": 17907071
+              },
+              "orders": {
+                "files": 30,
+                "rows": 20628,
+                "bytes": 901994
+              },
+              "users": {
+                "files": 1,
+                "rows": 20000,
+                "bytes": 181782
+              },
+              "products": {
+                "files": 1,
+                "rows": 5000,
+                "bytes": 85162
+              },
+              "parse_errors": {
+                "files": 1,
+                "rows": 224,
+                "bytes": 8493
+              },
+              "all_parquet": {
+                "files": 63,
+                "rows": 1058846,
+                "bytes": 19084502
+              }
+            },
+            "silver": {
+              "total_bytes": 19657327,
+              "events": {
+                "files": 1,
+                "rows": 1001187,
+                "bytes": 18598053
+              },
+              "orders": {
+                "files": 1,
+                "rows": 20387,
+                "bytes": 621703
+              },
+              "users": {
+                "files": 1,
+                "rows": 20000,
+                "bytes": 107349
+              },
+              "products": {
+                "files": 1,
+                "rows": 5000,
+                "bytes": 64106
+              },
+              "quarantine_events": {
+                "files": 1,
+                "rows": 12031,
+                "bytes": 252429
+              },
+              "quarantine_orders": {
+                "files": 1,
+                "rows": 241,
+                "bytes": 13687
+              },
+              "all_parquet": {
+                "files": 6,
+                "rows": 1058846,
+                "bytes": 19657327
+              }
+            },
+            "gold": {
+              "total_bytes": 0,
+              "parquet_rows": 0,
+              "tables": {
+                "daily_metrics": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                },
+                "funnel_daily": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                },
+                "retention_cohort": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                },
+                "hourly_metrics": {
+                  "files": 0,
+                  "rows": 0,
+                  "bytes": 0
+                }
+              }
+            },
+            "warehouse_duckdb_bytes": 1847296,
+            "reports_bytes": 0,
+            "workspace_total_bytes": 297416454
+          },
+          "run_id": "20261228T101727Z-b3911ee91896",
+          "duration_ms_recorded": 4160
+        },
+        {
+          "stage": "gold",
+          "status": "success",
+          "duration_ms": 887,
+          "peak_rss_bytes": 520663040,
+          "rss_start_bytes": 253100032,
+          "rss_delta_bytes": 267563008,
+          "rows": {
+            "row_counts": {
+              "daily_metrics": 33,
+              "funnel_daily": 165,
+              "retention_cohort": 212,
+              "hourly_metrics": 745
+            },
+            "gmv_cents": 1038291168,
+            "paid_orders": 18036,
+            "min_date": "2026-11-26",
+            "max_date": "2026-12-28"
+          },
+          "summary": {
+            "row_counts": {
+              "daily_metrics": 33,
+              "funnel_daily": 165,
+              "retention_cohort": 212,
+              "hourly_metrics": 745
+            },
+            "gmv_cents": 1038291168,
+            "paid_orders": 18036,
+            "min_date": "2026-11-26",
+            "max_date": "2026-12-28"
+          },
+          "sizes_after": {
+            "raw": {
+              "total_bytes": 256827329,
+              "events_bytes": 252950851,
+              "orders_bytes": 2790179,
+              "users_bytes": 797678,
+              "products_bytes": 284018,
+              "manifest_bytes": 4603
+            },
+            "bronze": {
+              "total_bytes": 19084502,
+              "events": {
+                "files": 30,
+                "rows": 1012994,
+                "bytes": 17907071
+              },
+              "orders": {
+                "files": 30,
+                "rows": 20628,
+                "bytes": 901994
+              },
+              "users": {
+                "files": 1,
+                "rows": 20000,
+                "bytes": 181782
+              },
+              "products": {
+                "files": 1,
+                "rows": 5000,
+                "bytes": 85162
+              },
+              "parse_errors": {
+                "files": 1,
+                "rows": 224,
+                "bytes": 8493
+              },
+              "all_parquet": {
+                "files": 63,
+                "rows": 1058846,
+                "bytes": 19084502
+              }
+            },
+            "silver": {
+              "total_bytes": 19657327,
+              "events": {
+                "files": 1,
+                "rows": 1001187,
+                "bytes": 18598053
+              },
+              "orders": {
+                "files": 1,
+                "rows": 20387,
+                "bytes": 621703
+              },
+              "users": {
+                "files": 1,
+                "rows": 20000,
+                "bytes": 107349
+              },
+              "products": {
+                "files": 1,
+                "rows": 5000,
+                "bytes": 64106
+              },
+              "quarantine_events": {
+                "files": 1,
+                "rows": 12031,
+                "bytes": 252429
+              },
+              "quarantine_orders": {
+                "files": 1,
+                "rows": 241,
+                "bytes": 13687
+              },
+              "all_parquet": {
+                "files": 6,
+                "rows": 1058846,
+                "bytes": 19657327
+              }
+            },
+            "gold": {
+              "total_bytes": 19561,
+              "parquet_rows": 1155,
+              "tables": {
+                "daily_metrics": {
+                  "files": 1,
+                  "rows": 33,
+                  "bytes": 3705
+                },
+                "funnel_daily": {
+                  "files": 1,
+                  "rows": 165,
+                  "bytes": 3942
+                },
+                "retention_cohort": {
+                  "files": 1,
+                  "rows": 212,
+                  "bytes": 2997
+                },
+                "hourly_metrics": {
+                  "files": 1,
+                  "rows": 745,
+                  "bytes": 8917
+                }
+              }
+            },
+            "warehouse_duckdb_bytes": 1323008,
+            "reports_bytes": 0,
+            "workspace_total_bytes": 296911727
+          },
+          "run_id": "20261228T101727Z-b3911ee91896",
+          "duration_ms_recorded": 830
+        },
+        {
+          "stage": "quality",
+          "status": "success",
+          "duration_ms": 1557,
+          "peak_rss_bytes": 586108928,
+          "rss_start_bytes": 245878784,
+          "rss_delta_bytes": 340230144,
+          "rows": {
+            "status": "pass",
+            "datasets": 8,
+            "checks": 107,
+            "checks_passed": 107,
+            "checks_failed": 0,
+            "failed_errors": 0,
+            "failed_warnings": 0
+          },
+          "summary": {
+            "status": "pass",
+            "generated_at": "2026-12-28T10:17:50+00:00",
+            "datasets": 8,
+            "checks": 107,
+            "checks_passed": 107,
+            "checks_failed": 0,
+            "failed_errors": 0,
+            "failed_warnings": 0,
+            "failed_datasets": [],
+            "failed_checks": [],
+            "report_path": "E:\\Documents\\deepseek-harness\\default-workspace\\datapulse-worktrees\\m4\\.tmp\\bench\\datapulse-bench-1m-c6bwnjug\\reports\\quality_report.json"
+          },
+          "sizes_after": {
+            "raw": {
+              "total_bytes": 256827329,
+              "events_bytes": 252950851,
+              "orders_bytes": 2790179,
+              "users_bytes": 797678,
+              "products_bytes": 284018,
+              "manifest_bytes": 4603
+            },
+            "bronze": {
+              "total_bytes": 19084502,
+              "events": {
+                "files": 30,
+                "rows": 1012994,
+                "bytes": 17907071
+              },
+              "orders": {
+                "files": 30,
+                "rows": 20628,
+                "bytes": 901994
+              },
+              "users": {
+                "files": 1,
+                "rows": 20000,
+                "bytes": 181782
+              },
+              "products": {
+                "files": 1,
+                "rows": 5000,
+                "bytes": 85162
+              },
+              "parse_errors": {
+                "files": 1,
+                "rows": 224,
+                "bytes": 8493
+              },
+              "all_parquet": {
+                "files": 63,
+                "rows": 1058846,
+                "bytes": 19084502
+              }
+            },
+            "silver": {
+              "total_bytes": 19657327,
+              "events": {
+                "files": 1,
+                "rows": 1001187,
+                "bytes": 18598053
+              },
+              "orders": {
+                "files": 1,
+                "rows": 20387,
+                "bytes": 621703
+              },
+              "users": {
+                "files": 1,
+                "rows": 20000,
+                "bytes": 107349
+              },
+              "products": {
+                "files": 1,
+                "rows": 5000,
+                "bytes": 64106
+              },
+              "quarantine_events": {
+                "files": 1,
+                "rows": 12031,
+                "bytes": 252429
+              },
+              "quarantine_orders": {
+                "files": 1,
+                "rows": 241,
+                "bytes": 13687
+              },
+              "all_parquet": {
+                "files": 6,
+                "rows": 1058846,
+                "bytes": 19657327
+              }
+            },
+            "gold": {
+              "total_bytes": 19561,
+              "parquet_rows": 1155,
+              "tables": {
+                "daily_metrics": {
+                  "files": 1,
+                  "rows": 33,
+                  "bytes": 3705
+                },
+                "funnel_daily": {
+                  "files": 1,
+                  "rows": 165,
+                  "bytes": 3942
+                },
+                "retention_cohort": {
+                  "files": 1,
+                  "rows": 212,
+                  "bytes": 2997
+                },
+                "hourly_metrics": {
+                  "files": 1,
+                  "rows": 745,
+                  "bytes": 8917
+                }
+              }
+            },
+            "warehouse_duckdb_bytes": 1847296,
+            "reports_bytes": 47699,
+            "workspace_total_bytes": 297483714
+          },
+          "run_id": "20261228T101727Z-b3911ee91896",
+          "duration_ms_recorded": 1502
+        }
+      ],
+      "dataset": {
+        "target_events": 1000000,
+        "start_date": "2026-11-29",
+        "end_date": "2026-12-28",
+        "days": 30,
+        "sessions_per_day": 12029,
+        "sessions_total": 360870,
+        "actual_valid_events": 1001187,
+        "actual_event_rows_raw": 1013218,
+        "actual_events_per_session": 2.77437,
+        "event_late_events": 8748,
+        "event_duplicate_rows": 10015,
+        "event_bad_rows": 2016,
+        "event_bad_rows_by_type": {
+          "future_event_time": 256,
+          "invalid_event_type": 222,
+          "malformed_json": 224,
+          "missing_event_id": 233,
+          "missing_event_time": 222,
+          "missing_event_type": 222,
+          "missing_product_id": 193,
+          "missing_user_id": 212,
+          "orphan_user": 232
+        },
+        "event_partitions": 30,
+        "order_clean_rows": 20387,
+        "order_paid_rows": 18036,
+        "order_cancelled_rows": 2351,
+        "order_duplicate_rows": 205,
+        "order_bad_rows": 36,
+        "order_bad_rows_by_type": {
+          "amount_mismatch": 6,
+          "negative_quantity": 7,
+          "orphan_user": 4,
+          "paid_before_created": 6,
+          "paid_without_paid_at": 7,
+          "unknown_status": 6
+        },
+        "order_rows_raw": 20628,
+        "order_partitions": 30,
+        "dimensions": {
+          "users": 20000,
+          "products": 5000
+        }
+      },
+      "sizes": {
+        "raw": {
+          "total_bytes": 256827329,
+          "events_bytes": 252950851,
+          "orders_bytes": 2790179,
+          "users_bytes": 797678,
+          "products_bytes": 284018,
+          "manifest_bytes": 4603
+        },
+        "bronze": {
+          "total_bytes": 19084502,
+          "events": {
+            "files": 30,
+            "rows": 1012994,
+            "bytes": 17907071
+          },
+          "orders": {
+            "files": 30,
+            "rows": 20628,
+            "bytes": 901994
+          },
+          "users": {
+            "files": 1,
+            "rows": 20000,
+            "bytes": 181782
+          },
+          "products": {
+            "files": 1,
+            "rows": 5000,
+            "bytes": 85162
+          },
+          "parse_errors": {
+            "files": 1,
+            "rows": 224,
+            "bytes": 8493
+          },
+          "all_parquet": {
+            "files": 63,
+            "rows": 1058846,
+            "bytes": 19084502
+          }
+        },
+        "silver": {
+          "total_bytes": 19657327,
+          "events": {
+            "files": 1,
+            "rows": 1001187,
+            "bytes": 18598053
+          },
+          "orders": {
+            "files": 1,
+            "rows": 20387,
+            "bytes": 621703
+          },
+          "users": {
+            "files": 1,
+            "rows": 20000,
+            "bytes": 107349
+          },
+          "products": {
+            "files": 1,
+            "rows": 5000,
+            "bytes": 64106
+          },
+          "quarantine_events": {
+            "files": 1,
+            "rows": 12031,
+            "bytes": 252429
+          },
+          "quarantine_orders": {
+            "files": 1,
+            "rows": 241,
+            "bytes": 13687
+          },
+          "all_parquet": {
+            "files": 6,
+            "rows": 1058846,
+            "bytes": 19657327
+          }
+        },
+        "gold": {
+          "total_bytes": 19561,
+          "parquet_rows": 1155,
+          "tables": {
+            "daily_metrics": {
+              "files": 1,
+              "rows": 33,
+              "bytes": 3705
+            },
+            "funnel_daily": {
+              "files": 1,
+              "rows": 165,
+              "bytes": 3942
+            },
+            "retention_cohort": {
+              "files": 1,
+              "rows": 212,
+              "bytes": 2997
+            },
+            "hourly_metrics": {
+              "files": 1,
+              "rows": 745,
+              "bytes": 8917
+            }
+          }
+        },
+        "warehouse_duckdb_bytes": 1847296,
+        "reports_bytes": 47699,
+        "workspace_total_bytes": 297483714
+      },
+      "workdir_cleaned": true,
+      "cleanup_error": null
+    }
+  ],
+  "summary": {
+    "generate": {
+      "samples": 3,
+      "duration_ms_min": 8364,
+      "duration_ms_median": 8399,
+      "duration_ms_max": 9191,
+      "peak_rss_bytes_max": 272666624
+    },
+    "ingest": {
+      "samples": 3,
+      "duration_ms_min": 7367,
+      "duration_ms_median": 7655,
+      "duration_ms_max": 7830,
+      "peak_rss_bytes_max": 291323904
+    },
+    "transform": {
+      "samples": 3,
+      "duration_ms_min": 3056,
+      "duration_ms_median": 4177,
+      "duration_ms_max": 4210,
+      "peak_rss_bytes_max": 853577728
+    },
+    "gold": {
+      "samples": 3,
+      "duration_ms_min": 617,
+      "duration_ms_median": 737,
+      "duration_ms_max": 887,
+      "peak_rss_bytes_max": 560631808
+    },
+    "quality": {
+      "samples": 3,
+      "duration_ms_min": 1415,
+      "duration_ms_median": 1501,
+      "duration_ms_max": 1557,
+      "peak_rss_bytes_max": 669761536
+    }
+  },
+  "cleanup_errors": [],
+  "notes": [
+    "Durations are wall-clock milliseconds measured with time.perf_counter_ns(); per-stage durations for ingest, transform, gold and quality are also recorded by ops.pipeline_runs as duration_ms_recorded.",
+    "RSS is sampled from the current Python process with psutil (default every 50 ms) and includes in-process DuckDB and PyArrow allocations. Values are approximate and a stage peak includes memory retained from earlier stages.",
+    "ingest, transform, gold and quality use the same stage runners as datapulse run, share one run_id, and are executed in-process; no CLI subprocess or scheduler overhead is included.",
+    "Each repeat regenerates data with the same seed in a fresh temporary directory; the workspace is deleted afterwards unless --keep-workdir is set.",
+    "Synthetic data on a single local machine; results are not a claim about production-scale distributed systems."
+  ]
+}
